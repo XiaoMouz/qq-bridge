@@ -44,8 +44,22 @@ export interface HistoryOptions {
   requestIntervalMs?: number;
   /** 一轮缺口补齐最多发多少次请求。 */
   maxRequests?: number;
+  /**
+   * QQ 是否真的在线（QqHealth.canBackfill）。不在线时 QQ 返回的只是本地缓存：不补缺口，拉到的消息照常入库但不记「已核对」，
+   * 否则空白区间会被当成「QQ 上也没有」再也不补（2026-11-22 QQ 静默掉线 13 小时）。
+   */
+  canVerify?: (qqAccountId: number) => boolean;
   logger?: Logger;
   sleep?: (ms: number) => Promise<void>;
+}
+
+export interface FillReport {
+  holes: number;
+  messages: number;
+  failed: number;
+  requests: number;
+  remaining: number;
+  chatErrors: number;
 }
 
 export interface Hole {
@@ -68,7 +82,9 @@ export class HoleFiller {
   private readonly holeCache = new Map<number, { fingerprint: string; holes: Hole[]; at: number }>();
   /** 状态页触发的后台重算（每个 QQ 号同时只跑一个）。 */
   private readonly holeRefresh = new Map<number, Promise<unknown>>();
-  private readonly o: Required<Omit<HistoryOptions, 'logger'>> & Pick<HistoryOptions, 'logger'>;
+  private readonly o: Required<Omit<HistoryOptions, 'logger' | 'canVerify'>> & Pick<HistoryOptions, 'logger' | 'canVerify'>;
+  /** 每个 QQ 号上一轮补缺口的结果（状态页据此建议重新核对）。 */
+  private readonly lastReports = new Map<number, FillReport & { at: number }>();
 
   constructor(
     private readonly db: Db,
@@ -89,8 +105,10 @@ export class HoleFiller {
   /** 安排一轮缺口补齐（同一个 QQ 号同时只跑一轮）。 */
   schedule(qqAccountId: number): void {
     if (this.running.has(qqAccountId)) return;
+    if (this.o.canVerify && !this.o.canVerify(qqAccountId)) return; // QQ 不在线：恢复后对账会接着安排
     const run = this.fillHoles(qqAccountId)
       .then((report) => {
+        this.lastReports.set(qqAccountId, { ...report, at: Date.now() });
         if (report.holes > 0) this.o.logger?.info({ qqAccountId, ...report }, 'history holes filled');
       })
       .catch((error: unknown) => {
@@ -105,9 +123,40 @@ export class HoleFiller {
     await Promise.all([...this.running.values()]);
   }
 
-  async fillHoles(
-    qqAccountId: number,
-  ): Promise<{ holes: number; messages: number; failed: number; requests: number; remaining: number; chatErrors: number }> {
+  isRunning(qqAccountId: number): boolean {
+    return this.running.has(qqAccountId);
+  }
+
+  lastReport(qqAccountId: number): (FillReport & { at: number }) | null {
+    return this.lastReports.get(qqAccountId) ?? null;
+  }
+
+  /**
+   * 重新核对：每个在 since 之后有消息的会话，清掉「since 之前最后一条」之后的已核对区间——当时没拉到、被记成 QQ 上也没有的，
+   * 下一轮补缺口会重新拉。只清已核对标记，不删消息。返回涉及的会话数。
+   */
+  async recheck(qqAccountId: number, since: Date): Promise<number> {
+    const changed = await rows<{ id: number }>(
+      this.db,
+      sql`update chats c set verified_ranges = c.verified_ranges - int8multirange(int8range(b.lower, null))
+            from (
+              select c2.id,
+                     coalesce((select max(m.seq) + 1 from messages m where m.chat_id = c2.id and m.time < ${since}),
+                              (select min(m.seq) from messages m where m.chat_id = c2.id and m.time >= ${since})) as lower
+                from chats c2
+               where c2.qq_account_id = ${qqAccountId}
+                 and exists (select 1 from messages m where m.chat_id = c2.id and m.time >= ${since})
+            ) b
+           where c.id = b.id and b.lower is not null
+             and c.verified_ranges && int8multirange(int8range(b.lower, null))
+          returning c.id`,
+    );
+    for (const { id } of changed) this.holeCache.delete(id);
+    return changed.length;
+  }
+
+  async fillHoles(qqAccountId: number): Promise<FillReport> {
+    if (this.o.canVerify && !this.o.canVerify(qqAccountId)) return { holes: 0, messages: 0, failed: 0, requests: 0, remaining: 0, chatErrors: 0 };
     const holes = await this.holes(qqAccountId);
     const active = new Set(this.activeChats?.chatIds() ?? []);
     holes.sort(
@@ -298,14 +347,14 @@ export class HoleFiller {
       });
       if (all.length === 0) {
         // QQ 那边 from 及之前已经没有消息：整段都核对过了。
-        await this.markVerified(chat.id, stopAt + 1, from + 1, []);
+        await this.markVerified(chat, stopAt + 1, from + 1, []);
         result.exhausted = true;
         break;
       }
       if (messages.length === 0) {
         // QQ 返回的全都早于这段（seq <= stopAt）：这段在 QQ 上本来就没有消息（删除、撤回后清掉等），记为核对过。
         // 返回了比 from 还新的（不该发生）就什么也不记，避免误判。
-        if (all.every((m) => int(m.msgSeq) <= stopAt)) await this.markVerified(chat.id, stopAt + 1, from + 1, []);
+        if (all.every((m) => int(m.msgSeq) <= stopAt)) await this.markVerified(chat, stopAt + 1, from + 1, []);
         break;
       }
       const failedSeqs: number[] = [];
@@ -319,7 +368,7 @@ export class HoleFiller {
       }
       const lowest = Math.min(...messages.map((m) => int(m.msgSeq)));
       // 这一页覆盖 [lowest, from]。不够一页不能说明前面没有了（QQ 单次返回条数可能有上限），只认空页。
-      await this.markVerified(chat.id, lowest, from + 1, failedSeqs);
+      await this.markVerified(chat, lowest, from + 1, failedSeqs);
       result.messages += messages.length - failedSeqs.length;
       result.failed += failedSeqs.length;
       from = lowest - 1;
@@ -327,8 +376,10 @@ export class HoleFiller {
     return result;
   }
 
-  private async markVerified(chatId: number, lower: number, upper: number, failedSeqs: number[]): Promise<void> {
+  private async markVerified(chat: HistoryChat, lower: number, upper: number, failedSeqs: number[]): Promise<void> {
     if (upper <= lower) return;
+    if (this.o.canVerify && !this.o.canVerify(chat.qqAccountId)) return;
+    const chatId = chat.id;
     const failed = failedSeqs.length
       ? sql`int8multirange(${sql.join(
           failedSeqs.map((s) => sql`int8range(${s}, ${s + 1})`),

@@ -32,9 +32,13 @@ public protocol Qqbridge_V1_AdminServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `setDeepArchive`(request: Qqbridge_V1_SetDeepArchiveRequest, headers: Connect.Headers) async -> ResponseMessage<Qqbridge_V1_SetDeepArchiveResponse>
 
-    /// 立即跑一轮缺口补齐（平时对账后和每 10 分钟各跑一轮）。
+    /// 立即对账并补缺口（平时连上后和每 10 分钟各跑一轮）。
     @available(iOS 13, *)
     func `fillHolesNow`(request: Qqbridge_V1_FillHolesNowRequest, headers: Connect.Headers) async -> ResponseMessage<Qqbridge_V1_FillHolesNowResponse>
+
+    /// 重新核对：清掉某个时间之后记为「已核对」的区间（QQ 上当时没拉到的会重新拉），然后对账、补缺口。
+    @available(iOS 13, *)
+    func `recheckArchive`(request: Qqbridge_V1_RecheckArchiveRequest, headers: Connect.Headers) async -> ResponseMessage<Qqbridge_V1_RecheckArchiveResponse>
 }
 
 /// Concrete implementation of `Qqbridge_V1_AdminServiceClientInterface`.
@@ -75,6 +79,11 @@ public final class Qqbridge_V1_AdminServiceClient: Qqbridge_V1_AdminServiceClien
         return await self.client.unary(path: "/qqbridge.v1.AdminService/FillHolesNow", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `recheckArchive`(request: Qqbridge_V1_RecheckArchiveRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Qqbridge_V1_RecheckArchiveResponse> {
+        return await self.client.unary(path: "/qqbridge.v1.AdminService/RecheckArchive", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let getStatus = Connect.MethodSpec(name: "GetStatus", service: "qqbridge.v1.AdminService", type: .unary)
@@ -83,6 +92,7 @@ public final class Qqbridge_V1_AdminServiceClient: Qqbridge_V1_AdminServiceClien
             public static let listArchiveStatus = Connect.MethodSpec(name: "ListArchiveStatus", service: "qqbridge.v1.AdminService", type: .unary)
             public static let setDeepArchive = Connect.MethodSpec(name: "SetDeepArchive", service: "qqbridge.v1.AdminService", type: .unary)
             public static let fillHolesNow = Connect.MethodSpec(name: "FillHolesNow", service: "qqbridge.v1.AdminService", type: .unary)
+            public static let recheckArchive = Connect.MethodSpec(name: "RecheckArchive", service: "qqbridge.v1.AdminService", type: .unary)
         }
     }
 }

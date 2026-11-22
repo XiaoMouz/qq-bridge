@@ -23,6 +23,8 @@ export interface InboxOptions {
   onMemberChanged?: (qqAccountId: number, groupId: number, userId: number) => void;
   /** 服务事件、灰条入库前：补全只有号码的人的资料（PeopleResolver.ensure），入库时就能带上名字。 */
   ensurePeople?: (qqAccountId: number, groupId: number | null, userIds: readonly (number | undefined)[]) => Promise<void>;
+  /** 每个实时事件处理前（QqHealth.onEvent：判断 QQ 是否还在收消息、是否被下线）。 */
+  onEvent?: (qqAccountId: number, payload: NapcatEvent) => void;
 }
 
 export type Outcome = { state: 'done' } | { state: 'ignored'; reason: string } | { state: 'failed'; error: string };
@@ -102,6 +104,7 @@ export class InboxProcessor {
     if (events.length === 0) return 0;
     const selfUin = await this.selfUin(qqAccountId);
     for (const event of events) {
+      this.opts.onEvent?.(qqAccountId, event.payload);
       const outcome = await this.apply(qqAccountId, selfUin, event.payload, event.id);
       await this.db.execute(
         sql`update upstream_events

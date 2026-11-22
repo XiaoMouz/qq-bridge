@@ -19,6 +19,8 @@ export interface OutboxWorkerOptions {
   maxAttempts?: number;
   retryDelaysMs?: number[];
   pollMs?: number;
+  /** 发送失败（QqHealth.onSendError：1006514「网络连接异常」说明 QQ 可能已掉线）。 */
+  onSendError?: (qqAccountId: number, error: string) => void;
   logger?: Logger;
 }
 
@@ -45,7 +47,7 @@ export class OutboxWorker {
   private recovered = false;
   private loop: Promise<void> | null = null;
   private wake: (() => void) | null = null;
-  private readonly o: Required<Omit<OutboxWorkerOptions, 'logger'>> & Pick<OutboxWorkerOptions, 'logger'>;
+  private readonly o: Required<Omit<OutboxWorkerOptions, 'logger' | 'onSendError'>> & Pick<OutboxWorkerOptions, 'logger' | 'onSendError'>;
 
   constructor(
     private readonly db: Db,
@@ -154,6 +156,7 @@ export class OutboxWorker {
         await this.outbox.update(entry.account_id, entry.id, { state: 'pending', attempts: entry.attempts, error: null });
         return;
       }
+      this.o.onSendError?.(entry.qq_account_id, text);
       const permanent = error instanceof UpstreamCallError || attempts >= this.o.maxAttempts;
       const delay = this.o.retryDelaysMs[Math.min(attempts - 1, this.o.retryDelaysMs.length - 1)] ?? 60_000;
       await this.outbox.update(entry.account_id, entry.id, {

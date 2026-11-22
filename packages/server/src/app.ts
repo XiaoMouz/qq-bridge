@@ -86,6 +86,8 @@ export function createDeps(
     cleaner: new MediaCleaner(db, media, logger.child({ component: 'cleanup' })),
     upstream: null,
     history: null,
+    health: null,
+    reconciler: null,
     // 没有上游 / LiveKit / 网关时只能记录和查询，接听会返回 Unavailable；startServer 里按配置替换。
     calls: new CallService(db, ingest, null, null, null),
     interactions: new MessageInteractions(db, ingest, () => deps.upstream),
@@ -103,6 +105,8 @@ export function createDeps(
     admin: new AdminService(db, {
       upstream: () => deps.upstream,
       history: () => deps.history,
+      health: () => deps.health,
+      reconciler: () => deps.reconciler,
       calls: () => deps.calls,
       media,
     }),
@@ -114,6 +118,7 @@ export function createDeps(
     onlineDevices: new OnlineDevices(),
     phoneAutoMute: new PhoneAutoMute(db, writers, { logger: logger.child({ component: 'phone-auto-mute' }) }),
     onPhoneNotificationsOff: null,
+    onQqHealthChange: null,
     logger,
   };
   deps.forwards = new ForwardService(db, ingest, () => deps.upstream, deps.people);
@@ -163,11 +168,14 @@ export async function startServer(config: Config, opts: { mediaSource?: MediaSou
           onCall: (qqAccountId, state) => deps.calls.onPluginState(qqAccountId, state),
           onMemberChanged: (qqAccountId, groupId, userId) => deps.contacts.refreshMember(qqAccountId, groupId, userId),
           ensurePeople: (qqAccountId, groupId, userIds) => deps.people.ensure(qqAccountId, groupId, userIds),
+          onHealthChange: (qqAccountId, info, previous) => deps.onQqHealthChange?.(qqAccountId, info, previous),
         },
       )
     : null;
   deps.upstream = upstream?.hub ?? null;
   deps.history = upstream?.history ?? null;
+  deps.health = upstream?.health ?? null;
+  deps.reconciler = upstream?.reconciler ?? null;
   const livekit =
     config.LIVEKIT_API_KEY && config.LIVEKIT_API_SECRET && config.LIVEKIT_PUBLIC_URL
       ? { livekitApiKey: config.LIVEKIT_API_KEY, livekitApiSecret: config.LIVEKIT_API_SECRET, livekitPublicUrl: config.LIVEKIT_PUBLIC_URL }
@@ -197,6 +205,11 @@ export async function startServer(config: Config, opts: { mediaSource?: MediaSou
     deps.ingest.onNewMessage = (event) => notifier.onNewMessage(event);
     deps.ingest.onCall = (accountId, call) => notifier.onCall(accountId, call);
     deps.ingest.onRead = (event) => notifier.onRead(event);
+    deps.onQqHealthChange = (qqAccountId, info, previous) => {
+      // 只在真正判为掉线时推一次（疑似掉线只在状态页显示）；恢复在线后下次掉线再推。
+      if (info.state !== 'offline' || previous.state === 'offline') return;
+      void notifier.notifyQqOffline(qqAccountId, info.reason).catch((error: unknown) => deps.logger.warn({ err: error }, 'qq offline notice failed'));
+    };
     deps.onPhoneNotificationsOff = (accountId, exceptDeviceId) => {
       void notifier.notifyPhoneNotificationsOff(accountId, exceptDeviceId).catch((error: unknown) => deps.logger.warn({ err: error }, 'phone off notice failed'));
     };
@@ -240,6 +253,7 @@ export async function startServer(config: Config, opts: { mediaSource?: MediaSou
   const outboxWorker = upstream
     ? new OutboxWorker(db, deps.outbox, upstream.hub, deps.signer, {
         mediaBaseUrl: config.UPSTREAM_MEDIA_BASE_URL ?? `http://host.internal:${config.PORT}`,
+        onSendError: (qqAccountId, error) => deps.health?.onSendError(qqAccountId, error),
         logger: deps.logger.child({ component: 'outbox' }),
       })
     : null;

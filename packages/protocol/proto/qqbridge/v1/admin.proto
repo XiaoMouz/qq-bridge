@@ -17,8 +17,10 @@ service AdminService {
   rpc ListArchiveStatus(ListArchiveStatusRequest) returns (ListArchiveStatusResponse);
   // 打开 / 关闭某个会话的深度归档（从第一条消息补起）。
   rpc SetDeepArchive(SetDeepArchiveRequest) returns (SetDeepArchiveResponse);
-  // 立即跑一轮缺口补齐（平时对账后和每 10 分钟各跑一轮）。
+  // 立即对账并补缺口（平时连上后和每 10 分钟各跑一轮）。
   rpc FillHolesNow(FillHolesNowRequest) returns (FillHolesNowResponse);
+  // 重新核对：清掉某个时间之后记为「已核对」的区间（QQ 上当时没拉到的会重新拉），然后对账、补缺口。
+  rpc RecheckArchive(RecheckArchiveRequest) returns (RecheckArchiveResponse);
 }
 
 message GetStatusRequest {}
@@ -27,12 +29,29 @@ message QqStatus {
   int64 qq_account_id = 1;
   int64 uin = 2;
   string nickname = 3;
-  // 插件是否连着服务端。
+  // 插件连接且 QQ 没有判为掉线（health 不是 OFFLINE）；为 false 时客户端显示掉线登录入口。
   bool connected = 4;
   int64 connected_at = 5;
   string plugin_version = 6;
   // 最后收到上游事件的时间（unix 秒）。
   int64 last_event_at = 7;
+  // 服务端综合静默、探测、下线事件判断的实际状态（插件连着不代表 QQ 在线）。
+  QqHealth health = 8;
+  // 疑似掉线 / 掉线的原因（中文，可直接显示）；在线时为空。
+  string health_reason = 9;
+  // 进入当前状态的时间（unix 秒）。
+  int64 health_since = 10;
+}
+
+enum QqHealth {
+  QQ_HEALTH_UNSPECIFIED = 0;
+  QQ_HEALTH_ONLINE = 1;
+  // 疑似掉线：长时间没消息，或发消息报网络错误。
+  QQ_HEALTH_SUSPECT = 2;
+  // 掉线：被下线、连续连不上 QQ 服务器，或静默太久。需要重新登录。
+  QQ_HEALTH_OFFLINE = 3;
+  // 插件没连着服务端。
+  QQ_HEALTH_DISCONNECTED = 4;
 }
 
 message InboxStatus {
@@ -46,6 +65,27 @@ message ArchiveSummary {
   uint32 chats_with_holes = 1;
   uint64 missing_seqs = 2;
   uint32 deep_archive_chats = 3;
+  // 建议的操作和说明（中文，可直接显示）。
+  ArchiveAdvice advice = 4;
+  string advice_text = 5;
+  // 正在对账或补缺口。
+  bool filling = 6;
+  // advice 为 RECHECK 时建议从这个时间（unix 秒）开始重新核对；0 = 最近 24 小时。
+  int64 recheck_since = 7;
+}
+
+enum ArchiveAdvice {
+  ARCHIVE_ADVICE_UNSPECIFIED = 0;
+  // 存档完整。
+  ARCHIVE_ADVICE_NONE = 1;
+  // QQ 掉线：收不到新消息、缺口也补不了，先重新登录（之后自动补齐）。
+  ARCHIVE_ADVICE_RELOGIN = 2;
+  // 有缺口：可以立即补齐（FillHolesNow）。
+  ARCHIVE_ADVICE_FILL_NOW = 3;
+  // 正在补，等着就行。
+  ARCHIVE_ADVICE_WAIT = 4;
+  // 最近掉过线或有拉取失败：建议重新核对（RecheckArchive）。
+  ARCHIVE_ADVICE_RECHECK = 5;
 }
 
 message MediaQueueStatus {
@@ -145,3 +185,13 @@ message SetDeepArchiveResponse {}
 message FillHolesNowRequest {}
 
 message FillHolesNowResponse {}
+
+message RecheckArchiveRequest {
+  // 从这个时间（unix 秒）之后重新核对；0 = 最近 24 小时。
+  int64 since = 1;
+}
+
+message RecheckArchiveResponse {
+  // 清掉了已核对区间的会话数。
+  uint32 chats = 1;
+}

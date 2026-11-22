@@ -25,6 +25,67 @@ afterAll(async () => {
 });
 
 describe('deep archive and archive status', () => {
+  it('reports QQ health and archive advice from QqHealth instead of the plugin connection alone', async () => {
+    const { ingest } = services(t.db);
+    const acc = await createTestAccount(t.db, ingest);
+    let connected = true;
+    let info: { state: 'online' | 'suspect' | 'offline'; reason: string; since: number } = { state: 'online', reason: '', since: 0 };
+    let outage: { from: number; to: number } | null = null;
+    let missing = 0;
+    const hub = {
+      async call<T>(): Promise<T> { return {} as T; },
+      isConnected: () => connected,
+      connections: () => connected ? [{ qqAccountId: acc.qqAccountId, uin: acc.uin, queueId: 'status-test', connectedAt: new Date() }] : [],
+    };
+    const history = {
+      holes: async () => (missing ? [{ chatId: 1, lower: 10, upper: 10 + missing }] : []),
+      schedule() {},
+      isRunning: () => false,
+      lastReport: () => null,
+      recheck: vi.fn(async () => 3),
+    };
+    const reconciler = { schedule: vi.fn(), isRunning: () => false };
+    const admin = new AdminService(t.db, {
+      upstream: () => hub,
+      history: () => history,
+      health: () => ({ info: () => info, lastOutage: () => outage }),
+      reconciler: () => reconciler,
+      calls: () => new CallService(t.db, ingest, null, null, null),
+      media: new MediaService(t.db, new LocalFsBackend('/tmp/qqbridge-admin-unused')),
+    });
+    const status = async () => admin.status(acc.accountId);
+
+    expect((await status()).qq[0]).toMatchObject({ connected: true, health: 'online' });
+    expect((await status()).archive).toMatchObject({ advice: 'none' });
+
+    // 疑似掉线：还算连着（不弹登录），但建议先重新登录。
+    info = { state: 'suspect', reason: '已 25 分钟没收到消息', since: Date.now() };
+    expect((await status()).qq[0]).toMatchObject({ connected: true, health: 'suspect', healthReason: '已 25 分钟没收到消息' });
+    expect((await status()).archive.advice).toBe('relogin');
+
+    // 插件连着、QQ 判为掉线：connected = false，客户端显示登录入口。
+    info = { state: 'offline', reason: '连续 2 次连不上 QQ 服务器', since: Date.now() };
+    expect((await status()).qq[0]).toMatchObject({ connected: false, health: 'offline' });
+
+    // 恢复后有缺口：建议立即补齐。
+    info = { state: 'online', reason: '', since: Date.now() };
+    missing = 5;
+    expect((await status()).archive).toMatchObject({ advice: 'fill_now', missingSeqs: 5 });
+
+    // 补完了、刚掉过线：建议重新核对那段时间。
+    missing = 0;
+    outage = { from: Date.now() - 3600_000, to: Date.now() - 60_000 };
+    const recheck = (await status()).archive;
+    expect(recheck).toMatchObject({ advice: 'recheck' });
+    expect(recheck.recheckSince?.getTime()).toBe(outage.from);
+    expect(await admin.recheckArchive(acc.accountId, recheck.recheckSince)).toBe(3);
+    expect(history.recheck).toHaveBeenCalledWith(acc.qqAccountId, recheck.recheckSince);
+    expect(reconciler.schedule).toHaveBeenCalledWith(acc.qqAccountId, { delayMs: 0 });
+
+    connected = false;
+    expect((await status()).qq[0]).toMatchObject({ connected: false, health: 'disconnected' });
+  });
+
   it('reports the newest receive time and actionable counts without mixing accounts or old ignored events', async () => {
     const { ingest } = services(t.db);
     const acc = await createTestAccount(t.db, ingest);
@@ -81,7 +142,7 @@ describe('deep archive and archive status', () => {
     const holes = vi.fn(async () => { await gate; return []; });
     const admin = new AdminService(t.db, {
       upstream: () => null,
-      history: () => ({ holes, schedule() {} }),
+      history: () => ({ holes, schedule() {}, isRunning: () => false, lastReport: () => null, recheck: async () => 0 }),
       calls: () => new CallService(t.db, ingest, null, null, null),
       media: new MediaService(t.db, new LocalFsBackend('/tmp/qqbridge-admin-unused')),
     });

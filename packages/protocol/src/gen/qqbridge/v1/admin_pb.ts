@@ -2,8 +2,8 @@
 // @generated from file qqbridge/v1/admin.proto (package qqbridge.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Call } from "./calls_pb.ts";
 import { file_qqbridge_v1_calls } from "./calls_pb.ts";
 import type { Scene } from "./common_pb.ts";
@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file qqbridge/v1/admin.proto.
  */
 export const file_qqbridge_v1_admin: GenFile = /*@__PURE__*/
-  fileDesc("ChdxcWJyaWRnZS92MS9hZG1pbi5wcm90bxILcXFicmlkZ2UudjEiEgoQR2V0U3RhdHVzUmVxdWVzdCKYAQoIUXFTdGF0dXMSFQoNcXFfYWNjb3VudF9pZBgBIAEoAxILCgN1aW4YAiABKAMSEAoIbmlja25hbWUYAyABKAkSEQoJY29ubmVjdGVkGAQgASgIEhQKDGNvbm5lY3RlZF9hdBgFIAEoAxIWCg5wbHVnaW5fdmVyc2lvbhgGIAEoCRIVCg1sYXN0X2V2ZW50X2F0GAcgASgDIkMKC0luYm94U3RhdHVzEg8KB3BlbmRpbmcYASABKA0SDgoGZmFpbGVkGAIgASgNEhMKC2lnbm9yZWRfMjRoGAMgASgNIlwKDkFyY2hpdmVTdW1tYXJ5EhgKEGNoYXRzX3dpdGhfaG9sZXMYASABKA0SFAoMbWlzc2luZ19zZXFzGAIgASgEEhoKEmRlZXBfYXJjaGl2ZV9jaGF0cxgDIAEoDSJEChBNZWRpYVF1ZXVlU3RhdHVzEg8KB3BlbmRpbmcYASABKA0SDgoGZmFpbGVkGAIgASgNEg8KB2V4cGlyZWQYAyABKA0iLwoMT3V0Ym94U3RhdHVzEg8KB3BlbmRpbmcYASABKA0SDgoGZmFpbGVkGAIgASgNIvEBChBDYWxsQnJpZGdlU3RhdHVzEhIKCmNvbmZpZ3VyZWQYASABKAgSFgoOYnJpZGdlX2VuYWJsZWQYAiABKAgSGAoQZW5naW5lX2xvZ2dlZF9pbhgDIAEoCBIVCg1wYXVzZWRfcmVhc29uGAQgASgJEhIKCmxhc3RfZXJyb3IYBSABKAkSGQoRZ2F0ZXdheV9yZWFjaGFibGUYBiABKAgSFAoMZ2F0ZXdheV9yb29tGAcgASgJEisKC2FjdGl2ZV9jYWxsGAggASgLMhEucXFicmlkZ2UudjEuQ2FsbEgAiAEBQg4KDF9hY3RpdmVfY2FsbCJRCg1TdG9yYWdlU3RhdHVzEhEKCWhvdF9ieXRlcxgBIAEoBBISCgpjb2xkX2J5dGVzGAIgASgEEhkKEWNvbGRfdGllcl9lbmFibGVkGAMgASgIItwCChFHZXRTdGF0dXNSZXNwb25zZRIhCgJxcRgBIAMoCzIVLnFxYnJpZGdlLnYxLlFxU3RhdHVzEicKBWluYm94GAIgASgLMhgucXFicmlkZ2UudjEuSW5ib3hTdGF0dXMSLAoHYXJjaGl2ZRgDIAEoCzIbLnFxYnJpZGdlLnYxLkFyY2hpdmVTdW1tYXJ5EiwKBW1lZGlhGAQgASgLMh0ucXFicmlkZ2UudjEuTWVkaWFRdWV1ZVN0YXR1cxIpCgZvdXRib3gYBSABKAsyGS5xcWJyaWRnZS52MS5PdXRib3hTdGF0dXMSLAoFY2FsbHMYBiABKAsyHS5xcWJyaWRnZS52MS5DYWxsQnJpZGdlU3RhdHVzEisKB3N0b3JhZ2UYByABKAsyGi5xcWJyaWRnZS52MS5TdG9yYWdlU3RhdHVzEhkKEXNlcnZlcl9zdGFydGVkX2F0GAggASgDIhMKEUdldFFxTG9naW5SZXF1ZXN0In8KEkdldFFxTG9naW5SZXNwb25zZRIRCglsb2dnZWRfaW4YASABKAgSDwoHb2ZmbGluZRgCIAEoCBINCgVwaGFzZRgDIAEoCRISCgpxcmNvZGVfdXJsGAQgASgJEg0KBWVycm9yGAUgASgJEhMKC3VuYXZhaWxhYmxlGAYgASgIIh0KG1JlZnJlc2hRcUxvZ2luUXJjb2RlUmVxdWVzdCIyChxSZWZyZXNoUXFMb2dpblFyY29kZVJlc3BvbnNlEhIKCnFyY29kZV91cmwYASABKAkiKQoYTGlzdEFyY2hpdmVTdGF0dXNSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFIuIBChFDaGF0QXJjaGl2ZVN0YXR1cxIPCgdjaGF0X2lkGAEgASgDEiEKBXNjZW5lGAIgASgOMhIucXFicmlkZ2UudjEuU2NlbmUSDwoHcGVlcl9pZBgDIAEoAxIMCgRuYW1lGAQgASgJEhQKDGVhcmxpZXN0X3NlcRgFIAEoAxIPCgd0b3Bfc2VxGAYgASgDEg0KBWhvbGVzGAcgASgNEhQKDG1pc3Npbmdfc2VxcxgIIAEoBBIUCgxkZWVwX2FyY2hpdmUYCSABKAgSGAoQaGlzdG9yeV9jb21wbGV0ZRgKIAEoCCJKChlMaXN0QXJjaGl2ZVN0YXR1c1Jlc3BvbnNlEi0KBWNoYXRzGAEgAygLMh4ucXFicmlkZ2UudjEuQ2hhdEFyY2hpdmVTdGF0dXMiOQoVU2V0RGVlcEFyY2hpdmVSZXF1ZXN0Eg8KB2NoYXRfaWQYASABKAMSDwoHZW5hYmxlZBgCIAEoCCIYChZTZXREZWVwQXJjaGl2ZVJlc3BvbnNlIhUKE0ZpbGxIb2xlc05vd1JlcXVlc3QiFgoURmlsbEhvbGVzTm93UmVzcG9uc2UyqgQKDEFkbWluU2VydmljZRJKCglHZXRTdGF0dXMSHS5xcWJyaWRnZS52MS5HZXRTdGF0dXNSZXF1ZXN0Gh4ucXFicmlkZ2UudjEuR2V0U3RhdHVzUmVzcG9uc2USTQoKR2V0UXFMb2dpbhIeLnFxYnJpZGdlLnYxLkdldFFxTG9naW5SZXF1ZXN0Gh8ucXFicmlkZ2UudjEuR2V0UXFMb2dpblJlc3BvbnNlEmsKFFJlZnJlc2hRcUxvZ2luUXJjb2RlEigucXFicmlkZ2UudjEuUmVmcmVzaFFxTG9naW5RcmNvZGVSZXF1ZXN0GikucXFicmlkZ2UudjEuUmVmcmVzaFFxTG9naW5RcmNvZGVSZXNwb25zZRJiChFMaXN0QXJjaGl2ZVN0YXR1cxIlLnFxYnJpZGdlLnYxLkxpc3RBcmNoaXZlU3RhdHVzUmVxdWVzdBomLnFxYnJpZGdlLnYxLkxpc3RBcmNoaXZlU3RhdHVzUmVzcG9uc2USWQoOU2V0RGVlcEFyY2hpdmUSIi5xcWJyaWRnZS52MS5TZXREZWVwQXJjaGl2ZVJlcXVlc3QaIy5xcWJyaWRnZS52MS5TZXREZWVwQXJjaGl2ZVJlc3BvbnNlElMKDEZpbGxIb2xlc05vdxIgLnFxYnJpZGdlLnYxLkZpbGxIb2xlc05vd1JlcXVlc3QaIS5xcWJyaWRnZS52MS5GaWxsSG9sZXNOb3dSZXNwb25zZWIGcHJvdG8z", [file_qqbridge_v1_calls, file_qqbridge_v1_common]);
+  fileDesc("ChdxcWJyaWRnZS92MS9hZG1pbi5wcm90bxILcXFicmlkZ2UudjEiEgoQR2V0U3RhdHVzUmVxdWVzdCLsAQoIUXFTdGF0dXMSFQoNcXFfYWNjb3VudF9pZBgBIAEoAxILCgN1aW4YAiABKAMSEAoIbmlja25hbWUYAyABKAkSEQoJY29ubmVjdGVkGAQgASgIEhQKDGNvbm5lY3RlZF9hdBgFIAEoAxIWCg5wbHVnaW5fdmVyc2lvbhgGIAEoCRIVCg1sYXN0X2V2ZW50X2F0GAcgASgDEiUKBmhlYWx0aBgIIAEoDjIVLnFxYnJpZGdlLnYxLlFxSGVhbHRoEhUKDWhlYWx0aF9yZWFzb24YCSABKAkSFAoMaGVhbHRoX3NpbmNlGAogASgDIkMKC0luYm94U3RhdHVzEg8KB3BlbmRpbmcYASABKA0SDgoGZmFpbGVkGAIgASgNEhMKC2lnbm9yZWRfMjRoGAMgASgNIsUBCg5BcmNoaXZlU3VtbWFyeRIYChBjaGF0c193aXRoX2hvbGVzGAEgASgNEhQKDG1pc3Npbmdfc2VxcxgCIAEoBBIaChJkZWVwX2FyY2hpdmVfY2hhdHMYAyABKA0SKgoGYWR2aWNlGAQgASgOMhoucXFicmlkZ2UudjEuQXJjaGl2ZUFkdmljZRITCgthZHZpY2VfdGV4dBgFIAEoCRIPCgdmaWxsaW5nGAYgASgIEhUKDXJlY2hlY2tfc2luY2UYByABKAMiRAoQTWVkaWFRdWV1ZVN0YXR1cxIPCgdwZW5kaW5nGAEgASgNEg4KBmZhaWxlZBgCIAEoDRIPCgdleHBpcmVkGAMgASgNIi8KDE91dGJveFN0YXR1cxIPCgdwZW5kaW5nGAEgASgNEg4KBmZhaWxlZBgCIAEoDSLxAQoQQ2FsbEJyaWRnZVN0YXR1cxISCgpjb25maWd1cmVkGAEgASgIEhYKDmJyaWRnZV9lbmFibGVkGAIgASgIEhgKEGVuZ2luZV9sb2dnZWRfaW4YAyABKAgSFQoNcGF1c2VkX3JlYXNvbhgEIAEoCRISCgpsYXN0X2Vycm9yGAUgASgJEhkKEWdhdGV3YXlfcmVhY2hhYmxlGAYgASgIEhQKDGdhdGV3YXlfcm9vbRgHIAEoCRIrCgthY3RpdmVfY2FsbBgIIAEoCzIRLnFxYnJpZGdlLnYxLkNhbGxIAIgBAUIOCgxfYWN0aXZlX2NhbGwiUQoNU3RvcmFnZVN0YXR1cxIRCglob3RfYnl0ZXMYASABKAQSEgoKY29sZF9ieXRlcxgCIAEoBBIZChFjb2xkX3RpZXJfZW5hYmxlZBgDIAEoCCLcAgoRR2V0U3RhdHVzUmVzcG9uc2USIQoCcXEYASADKAsyFS5xcWJyaWRnZS52MS5RcVN0YXR1cxInCgVpbmJveBgCIAEoCzIYLnFxYnJpZGdlLnYxLkluYm94U3RhdHVzEiwKB2FyY2hpdmUYAyABKAsyGy5xcWJyaWRnZS52MS5BcmNoaXZlU3VtbWFyeRIsCgVtZWRpYRgEIAEoCzIdLnFxYnJpZGdlLnYxLk1lZGlhUXVldWVTdGF0dXMSKQoGb3V0Ym94GAUgASgLMhkucXFicmlkZ2UudjEuT3V0Ym94U3RhdHVzEiwKBWNhbGxzGAYgASgLMh0ucXFicmlkZ2UudjEuQ2FsbEJyaWRnZVN0YXR1cxIrCgdzdG9yYWdlGAcgASgLMhoucXFicmlkZ2UudjEuU3RvcmFnZVN0YXR1cxIZChFzZXJ2ZXJfc3RhcnRlZF9hdBgIIAEoAyITChFHZXRRcUxvZ2luUmVxdWVzdCJ/ChJHZXRRcUxvZ2luUmVzcG9uc2USEQoJbG9nZ2VkX2luGAEgASgIEg8KB29mZmxpbmUYAiABKAgSDQoFcGhhc2UYAyABKAkSEgoKcXJjb2RlX3VybBgEIAEoCRINCgVlcnJvchgFIAEoCRITCgt1bmF2YWlsYWJsZRgGIAEoCCIdChtSZWZyZXNoUXFMb2dpblFyY29kZVJlcXVlc3QiMgocUmVmcmVzaFFxTG9naW5RcmNvZGVSZXNwb25zZRISCgpxcmNvZGVfdXJsGAEgASgJIikKGExpc3RBcmNoaXZlU3RhdHVzUmVxdWVzdBINCgVsaW1pdBgBIAEoBSLiAQoRQ2hhdEFyY2hpdmVTdGF0dXMSDwoHY2hhdF9pZBgBIAEoAxIhCgVzY2VuZRgCIAEoDjISLnFxYnJpZGdlLnYxLlNjZW5lEg8KB3BlZXJfaWQYAyABKAMSDAoEbmFtZRgEIAEoCRIUCgxlYXJsaWVzdF9zZXEYBSABKAMSDwoHdG9wX3NlcRgGIAEoAxINCgVob2xlcxgHIAEoDRIUCgxtaXNzaW5nX3NlcXMYCCABKAQSFAoMZGVlcF9hcmNoaXZlGAkgASgIEhgKEGhpc3RvcnlfY29tcGxldGUYCiABKAgiSgoZTGlzdEFyY2hpdmVTdGF0dXNSZXNwb25zZRItCgVjaGF0cxgBIAMoCzIeLnFxYnJpZGdlLnYxLkNoYXRBcmNoaXZlU3RhdHVzIjkKFVNldERlZXBBcmNoaXZlUmVxdWVzdBIPCgdjaGF0X2lkGAEgASgDEg8KB2VuYWJsZWQYAiABKAgiGAoWU2V0RGVlcEFyY2hpdmVSZXNwb25zZSIVChNGaWxsSG9sZXNOb3dSZXF1ZXN0IhYKFEZpbGxIb2xlc05vd1Jlc3BvbnNlIiYKFVJlY2hlY2tBcmNoaXZlUmVxdWVzdBINCgVzaW5jZRgBIAEoAyInChZSZWNoZWNrQXJjaGl2ZVJlc3BvbnNlEg0KBWNoYXRzGAEgASgNKoUBCghRcUhlYWx0aBIZChVRUV9IRUFMVEhfVU5TUEVDSUZJRUQQABIUChBRUV9IRUFMVEhfT05MSU5FEAESFQoRUVFfSEVBTFRIX1NVU1BFQ1QQAhIVChFRUV9IRUFMVEhfT0ZGTElORRADEhoKFlFRX0hFQUxUSF9ESVNDT05ORUNURUQQBCq2AQoNQXJjaGl2ZUFkdmljZRIeChpBUkNISVZFX0FEVklDRV9VTlNQRUNJRklFRBAAEhcKE0FSQ0hJVkVfQURWSUNFX05PTkUQARIaChZBUkNISVZFX0FEVklDRV9SRUxPR0lOEAISGwoXQVJDSElWRV9BRFZJQ0VfRklMTF9OT1cQAxIXChNBUkNISVZFX0FEVklDRV9XQUlUEAQSGgoWQVJDSElWRV9BRFZJQ0VfUkVDSEVDSxAFMoUFCgxBZG1pblNlcnZpY2USSgoJR2V0U3RhdHVzEh0ucXFicmlkZ2UudjEuR2V0U3RhdHVzUmVxdWVzdBoeLnFxYnJpZGdlLnYxLkdldFN0YXR1c1Jlc3BvbnNlEk0KCkdldFFxTG9naW4SHi5xcWJyaWRnZS52MS5HZXRRcUxvZ2luUmVxdWVzdBofLnFxYnJpZGdlLnYxLkdldFFxTG9naW5SZXNwb25zZRJrChRSZWZyZXNoUXFMb2dpblFyY29kZRIoLnFxYnJpZGdlLnYxLlJlZnJlc2hRcUxvZ2luUXJjb2RlUmVxdWVzdBopLnFxYnJpZGdlLnYxLlJlZnJlc2hRcUxvZ2luUXJjb2RlUmVzcG9uc2USYgoRTGlzdEFyY2hpdmVTdGF0dXMSJS5xcWJyaWRnZS52MS5MaXN0QXJjaGl2ZVN0YXR1c1JlcXVlc3QaJi5xcWJyaWRnZS52MS5MaXN0QXJjaGl2ZVN0YXR1c1Jlc3BvbnNlElkKDlNldERlZXBBcmNoaXZlEiIucXFicmlkZ2UudjEuU2V0RGVlcEFyY2hpdmVSZXF1ZXN0GiMucXFicmlkZ2UudjEuU2V0RGVlcEFyY2hpdmVSZXNwb25zZRJTCgxGaWxsSG9sZXNOb3cSIC5xcWJyaWRnZS52MS5GaWxsSG9sZXNOb3dSZXF1ZXN0GiEucXFicmlkZ2UudjEuRmlsbEhvbGVzTm93UmVzcG9uc2USWQoOUmVjaGVja0FyY2hpdmUSIi5xcWJyaWRnZS52MS5SZWNoZWNrQXJjaGl2ZVJlcXVlc3QaIy5xcWJyaWRnZS52MS5SZWNoZWNrQXJjaGl2ZVJlc3BvbnNlYgZwcm90bzM", [file_qqbridge_v1_calls, file_qqbridge_v1_common]);
 
 /**
  * @generated from message qqbridge.v1.GetStatusRequest
@@ -49,7 +49,7 @@ export type QqStatus = Message<"qqbridge.v1.QqStatus"> & {
   nickname: string;
 
   /**
-   * 插件是否连着服务端。
+   * 插件连接且 QQ 没有判为掉线（health 不是 OFFLINE）；为 false 时客户端显示掉线登录入口。
    *
    * @generated from field: bool connected = 4;
    */
@@ -71,6 +71,27 @@ export type QqStatus = Message<"qqbridge.v1.QqStatus"> & {
    * @generated from field: int64 last_event_at = 7;
    */
   lastEventAt: bigint;
+
+  /**
+   * 服务端综合静默、探测、下线事件判断的实际状态（插件连着不代表 QQ 在线）。
+   *
+   * @generated from field: qqbridge.v1.QqHealth health = 8;
+   */
+  health: QqHealth;
+
+  /**
+   * 疑似掉线 / 掉线的原因（中文，可直接显示）；在线时为空。
+   *
+   * @generated from field: string health_reason = 9;
+   */
+  healthReason: string;
+
+  /**
+   * 进入当前状态的时间（unix 秒）。
+   *
+   * @generated from field: int64 health_since = 10;
+   */
+  healthSince: bigint;
 };
 
 /**
@@ -127,6 +148,32 @@ export type ArchiveSummary = Message<"qqbridge.v1.ArchiveSummary"> & {
    * @generated from field: uint32 deep_archive_chats = 3;
    */
   deepArchiveChats: number;
+
+  /**
+   * 建议的操作和说明（中文，可直接显示）。
+   *
+   * @generated from field: qqbridge.v1.ArchiveAdvice advice = 4;
+   */
+  advice: ArchiveAdvice;
+
+  /**
+   * @generated from field: string advice_text = 5;
+   */
+  adviceText: string;
+
+  /**
+   * 正在对账或补缺口。
+   *
+   * @generated from field: bool filling = 6;
+   */
+  filling: boolean;
+
+  /**
+   * advice 为 RECHECK 时建议从这个时间（unix 秒）开始重新核对；0 = 最近 24 小时。
+   *
+   * @generated from field: int64 recheck_since = 7;
+   */
+  recheckSince: bigint;
 };
 
 /**
@@ -579,6 +626,137 @@ export const FillHolesNowResponseSchema: GenMessage<FillHolesNowResponse> = /*@_
   messageDesc(file_qqbridge_v1_admin, 19);
 
 /**
+ * @generated from message qqbridge.v1.RecheckArchiveRequest
+ */
+export type RecheckArchiveRequest = Message<"qqbridge.v1.RecheckArchiveRequest"> & {
+  /**
+   * 从这个时间（unix 秒）之后重新核对；0 = 最近 24 小时。
+   *
+   * @generated from field: int64 since = 1;
+   */
+  since: bigint;
+};
+
+/**
+ * Describes the message qqbridge.v1.RecheckArchiveRequest.
+ * Use `create(RecheckArchiveRequestSchema)` to create a new message.
+ */
+export const RecheckArchiveRequestSchema: GenMessage<RecheckArchiveRequest> = /*@__PURE__*/
+  messageDesc(file_qqbridge_v1_admin, 20);
+
+/**
+ * @generated from message qqbridge.v1.RecheckArchiveResponse
+ */
+export type RecheckArchiveResponse = Message<"qqbridge.v1.RecheckArchiveResponse"> & {
+  /**
+   * 清掉了已核对区间的会话数。
+   *
+   * @generated from field: uint32 chats = 1;
+   */
+  chats: number;
+};
+
+/**
+ * Describes the message qqbridge.v1.RecheckArchiveResponse.
+ * Use `create(RecheckArchiveResponseSchema)` to create a new message.
+ */
+export const RecheckArchiveResponseSchema: GenMessage<RecheckArchiveResponse> = /*@__PURE__*/
+  messageDesc(file_qqbridge_v1_admin, 21);
+
+/**
+ * @generated from enum qqbridge.v1.QqHealth
+ */
+export enum QqHealth {
+  /**
+   * @generated from enum value: QQ_HEALTH_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: QQ_HEALTH_ONLINE = 1;
+   */
+  ONLINE = 1,
+
+  /**
+   * 疑似掉线：长时间没消息，或发消息报网络错误。
+   *
+   * @generated from enum value: QQ_HEALTH_SUSPECT = 2;
+   */
+  SUSPECT = 2,
+
+  /**
+   * 掉线：被下线、连续连不上 QQ 服务器，或静默太久。需要重新登录。
+   *
+   * @generated from enum value: QQ_HEALTH_OFFLINE = 3;
+   */
+  OFFLINE = 3,
+
+  /**
+   * 插件没连着服务端。
+   *
+   * @generated from enum value: QQ_HEALTH_DISCONNECTED = 4;
+   */
+  DISCONNECTED = 4,
+}
+
+/**
+ * Describes the enum qqbridge.v1.QqHealth.
+ */
+export const QqHealthSchema: GenEnum<QqHealth> = /*@__PURE__*/
+  enumDesc(file_qqbridge_v1_admin, 0);
+
+/**
+ * @generated from enum qqbridge.v1.ArchiveAdvice
+ */
+export enum ArchiveAdvice {
+  /**
+   * @generated from enum value: ARCHIVE_ADVICE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * 存档完整。
+   *
+   * @generated from enum value: ARCHIVE_ADVICE_NONE = 1;
+   */
+  NONE = 1,
+
+  /**
+   * QQ 掉线：收不到新消息、缺口也补不了，先重新登录（之后自动补齐）。
+   *
+   * @generated from enum value: ARCHIVE_ADVICE_RELOGIN = 2;
+   */
+  RELOGIN = 2,
+
+  /**
+   * 有缺口：可以立即补齐（FillHolesNow）。
+   *
+   * @generated from enum value: ARCHIVE_ADVICE_FILL_NOW = 3;
+   */
+  FILL_NOW = 3,
+
+  /**
+   * 正在补，等着就行。
+   *
+   * @generated from enum value: ARCHIVE_ADVICE_WAIT = 4;
+   */
+  WAIT = 4,
+
+  /**
+   * 最近掉过线或有拉取失败：建议重新核对（RecheckArchive）。
+   *
+   * @generated from enum value: ARCHIVE_ADVICE_RECHECK = 5;
+   */
+  RECHECK = 5,
+}
+
+/**
+ * Describes the enum qqbridge.v1.ArchiveAdvice.
+ */
+export const ArchiveAdviceSchema: GenEnum<ArchiveAdvice> = /*@__PURE__*/
+  enumDesc(file_qqbridge_v1_admin, 1);
+
+/**
  * 管理（docs/design.md 4.8 AdminService）：系统状态、QQ 扫码登录中转、存档完整性与深度归档。
  *
  * @generated from service qqbridge.v1.AdminService
@@ -635,7 +813,7 @@ export const AdminService: GenService<{
     output: typeof SetDeepArchiveResponseSchema;
   },
   /**
-   * 立即跑一轮缺口补齐（平时对账后和每 10 分钟各跑一轮）。
+   * 立即对账并补缺口（平时连上后和每 10 分钟各跑一轮）。
    *
    * @generated from rpc qqbridge.v1.AdminService.FillHolesNow
    */
@@ -643,6 +821,16 @@ export const AdminService: GenService<{
     methodKind: "unary";
     input: typeof FillHolesNowRequestSchema;
     output: typeof FillHolesNowResponseSchema;
+  },
+  /**
+   * 重新核对：清掉某个时间之后记为「已核对」的区间（QQ 上当时没拉到的会重新拉），然后对账、补缺口。
+   *
+   * @generated from rpc qqbridge.v1.AdminService.RecheckArchive
+   */
+  recheckArchive: {
+    methodKind: "unary";
+    input: typeof RecheckArchiveRequestSchema;
+    output: typeof RecheckArchiveResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_qqbridge_v1_admin, 0);

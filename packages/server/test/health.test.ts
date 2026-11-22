@@ -1,0 +1,177 @@
+// QQ 是否真的在线（upstream/health.ts）：插件连着、get_status 说在线，但事件停了——2026-11-22 静默掉线 13 小时的情形。
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { one, rows } from '../src/db/client.ts';
+import { QqHealth, type QqHealthInfo } from '../src/upstream/health.ts';
+import { HoleFiller } from '../src/upstream/history.ts';
+import { InboxProcessor } from '../src/upstream/inbox.ts';
+import { startTestDb, type TestDb } from './helpers/db.ts';
+import { FakeQq } from './helpers/fake-qq.ts';
+import { createTestAccount, services, textMessage, type TestAccount } from './helpers/fixtures.ts';
+
+let t: TestDb;
+beforeAll(async () => {
+  t = await startTestDb();
+});
+afterAll(async () => {
+  await t?.stop();
+});
+
+const MIN = 60_000;
+
+/** 前 7 天每天 now 之前 spanMs 里均匀地各有 perDay 条事件。 */
+async function seedHistory(acc: TestAccount, now: number, perDay: number, spanMs = 20 * MIN) {
+  const queue = `health-${acc.qqAccountId}`;
+  await t.db.execute(sql`insert into upstream_queues (queue_id, qq_account_id) values (${queue}, ${acc.qqAccountId}) on conflict do nothing`);
+  let cursor = 0;
+  for (let d = 1; d <= 7; d++) {
+    for (let i = 0; i < perDay; i++) {
+      const at = new Date(now - d * 24 * 3600_000 - Math.floor(((i + 0.5) * spanMs) / perDay));
+      await t.db.execute(sql`insert into upstream_events (queue_id, cursor, qq_account_id, kind, payload, state, received_at)
+        values (${queue}, ${++cursor}, ${acc.qqAccountId}, 'message', '{}'::jsonb, 'done', ${at})`);
+    }
+  }
+}
+
+function fakeHub(probe: () => unknown) {
+  const calls: { action: string; params: any }[] = [];
+  return {
+    calls,
+    connected: true,
+    isConnected() {
+      return this.connected;
+    },
+    async call<T>(_id: number, action: string, params: any): Promise<T> {
+      calls.push({ action, params });
+      return probe() as T;
+    },
+  };
+}
+
+describe('QqHealth', () => {
+  it('flags a silent QQ as suspect, then offline, while the plugin stays connected; recovers when messages flow again', async () => {
+    const { ingest } = services(t.db);
+    const acc = await createTestAccount(t.db, ingest);
+    let now = Date.UTC(2026, 10, 22, 3, 2);
+    await seedHistory(acc, now + 70 * MIN, 140, 70 * MIN); // 平时每 20 分钟约 40 条
+    const hub = fakeHub(() => ({ status: 10 })); // 探测照常成功：只靠静默判断
+    const changes: QqHealthInfo[] = [];
+    const health = new QqHealth(t.db, hub, { now: () => now, onChange: (_id, info) => changes.push(info) });
+    health.onConnected(acc.qqAccountId);
+
+    now += 10 * MIN;
+    await health.tick(acc.qqAccountId);
+    expect(health.info(acc.qqAccountId).state).toBe('online');
+    expect(hub.calls.map((c) => c.params)).toEqual([{ name: 'nc_get_user_status', params: { user_id: acc.uin } }]);
+
+    now += 15 * MIN;
+    await health.tick(acc.qqAccountId);
+    expect(health.info(acc.qqAccountId)).toMatchObject({ state: 'suspect' });
+    expect(health.info(acc.qqAccountId).reason).toContain('25 分钟没收到消息');
+    expect(health.canBackfill(acc.qqAccountId)).toBe(false);
+
+    now += 40 * MIN;
+    await health.tick(acc.qqAccountId);
+    expect(health.info(acc.qqAccountId).state).toBe('offline');
+
+    health.onEvent(acc.qqAccountId, { post_type: 'message' });
+    expect(health.info(acc.qqAccountId).state).toBe('online');
+    expect(health.lastOutage(acc.qqAccountId)).toEqual({ from: Date.UTC(2026, 10, 22, 3, 2), to: now });
+    expect(changes.map((c) => c.state)).toEqual(['suspect', 'offline', 'online']);
+  });
+
+  it('stays quiet at night when there is normally nothing to receive', async () => {
+    const { ingest } = services(t.db);
+    const acc = await createTestAccount(t.db, ingest);
+    let now = Date.UTC(2026, 10, 21, 20, 0);
+    await seedHistory(acc, now + 90 * MIN, 4, 90 * MIN);
+    const health = new QqHealth(t.db, fakeHub(() => ({ status: 10 })), { now: () => now });
+    health.onConnected(acc.qqAccountId);
+    now += 90 * MIN;
+    await health.tick(acc.qqAccountId);
+    expect(health.info(acc.qqAccountId).state).toBe('online');
+  });
+
+  it('goes offline after repeated probe failures and on bot_offline; only a reconnect clears a kick', async () => {
+    const { ingest } = services(t.db);
+    const acc = await createTestAccount(t.db, ingest);
+    let now = Date.now();
+    let fail = true;
+    const hub = fakeHub(() => {
+      if (fail) throw new Error('无法获取用户状态');
+      return { status: 10 };
+    });
+    const health = new QqHealth(t.db, hub, { now: () => now });
+    health.onConnected(acc.qqAccountId);
+    await health.tick(acc.qqAccountId);
+    expect(health.info(acc.qqAccountId).state).toBe('online'); // 一次失败不算
+    now += 5 * MIN;
+    health.onEvent(acc.qqAccountId, { post_type: 'message' });
+    await health.tick(acc.qqAccountId);
+    expect(health.info(acc.qqAccountId)).toMatchObject({ state: 'offline' });
+    health.onEvent(acc.qqAccountId, { post_type: 'message' }); // 积压的事件不能证明在线
+    expect(health.info(acc.qqAccountId).state).toBe('offline');
+    fail = false;
+    now += MIN;
+    await health.tick(acc.qqAccountId);
+    expect(health.info(acc.qqAccountId).state).toBe('online');
+
+    health.onEvent(acc.qqAccountId, { post_type: 'notice', notice_type: 'bot_offline', tag: '下线通知', message: '你的帐号在另一台设备登录' });
+    expect(health.info(acc.qqAccountId)).toMatchObject({ state: 'offline' });
+    expect(health.info(acc.qqAccountId).reason).toContain('你的帐号在另一台设备登录');
+    health.onEvent(acc.qqAccountId, { post_type: 'message' });
+    now += MIN;
+    await health.tick(acc.qqAccountId);
+    expect(health.info(acc.qqAccountId).state).toBe('offline');
+    health.onConnected(acc.qqAccountId);
+    expect(health.info(acc.qqAccountId).state).toBe('online');
+  });
+
+  it('suspects a send failure with 1006514 and probes right away', async () => {
+    const { ingest } = services(t.db);
+    const acc = await createTestAccount(t.db, ingest);
+    const hub = fakeHub(() => {
+      throw new Error('timeout');
+    });
+    const health = new QqHealth(t.db, hub);
+    health.onConnected(acc.qqAccountId);
+    health.onSendError(acc.qqAccountId, 'x.send failed: 发生错误 result 1006514 网络连接异常!');
+    expect(health.info(acc.qqAccountId).state).toBe('suspect');
+    await expect.poll(() => hub.calls.length).toBe(1);
+    health.onSendError(acc.qqAccountId, 'peer not found');
+    health.onEvent(acc.qqAccountId, { post_type: 'message' });
+    expect(health.info(acc.qqAccountId).state).toBe('online');
+  });
+});
+
+describe('HoleFiller while QQ is not online', () => {
+  it('ingests what it gets but does not mark ranges verified, and recheck clears verified ranges after a time', async () => {
+    const { ingest } = services(t.db);
+    const acc = await createTestAccount(t.db, ingest);
+    const qq = new FakeQq(acc.uin);
+    // QQ 只给得出 1..10 和 30（掉线时本地缓存里没有 11..29）。
+    qq.chat(2, '980001', 30, () => '20002', (seq) => seq > 10 && seq < 30);
+    for (const seq of [1, 30]) await ingest.ingestMessage(acc.qqAccountId, textMessage('group', 980001, seq, 20002));
+    let online = false;
+    const filler = new HoleFiller(t.db, qq, new InboxProcessor(t.db, ingest), null, { sleep: async () => {}, canVerify: () => online });
+    const chat = await one<{ id: number }>(t.db, sql`select id from chats where qq_account_id = ${acc.qqAccountId} and peer_id = 980001`);
+    const verified = async () =>
+      (await one<{ v: string }>(t.db, sql`select verified_ranges::text as v from chats where id = ${chat.id}`)).v;
+
+    expect(await filler.fillHoles(acc.qqAccountId)).toMatchObject({ holes: 0 }); // 不在线：不补
+    const target = (await filler.chat(chat.id))!;
+    await filler.fetchOlder(target, 29, 1, 28);
+    expect(await verified()).toBe('{}');
+    expect((await rows(t.db, sql`select seq from messages where chat_id = ${chat.id}`)).length).toBe(11);
+
+    online = true;
+    await filler.fetchOlder(target, 29, 1, 28);
+    expect(await verified()).not.toBe('{}');
+    expect(await filler.holes(acc.qqAccountId, chat.id)).toEqual([]);
+
+    // 重新核对：时间在 seq 10 之后的部分清掉已核对标记，11..29 重新成为缺口。
+    const tenth = await one<{ time: Date }>(t.db, sql`select time from messages where chat_id = ${chat.id} and seq = 30`);
+    expect(await filler.recheck(acc.qqAccountId, new Date(tenth.time))).toBe(1);
+    expect(await filler.holes(acc.qqAccountId, chat.id)).toEqual([{ chatId: chat.id, lower: 11, upper: 30 }]);
+  });
+});

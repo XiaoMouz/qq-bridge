@@ -108,6 +108,10 @@ export class Reconciler {
     this.running.set(qqAccountId, run);
   }
 
+  isRunning(qqAccountId: number): boolean {
+    return this.running.has(qqAccountId);
+  }
+
   async idle(): Promise<void> {
     while (this.running.size) await Promise.all([...this.running.values()]);
   }

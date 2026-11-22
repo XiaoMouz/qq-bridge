@@ -8,6 +8,7 @@ import { InboxProcessor, type InboxOptions } from './inbox.ts';
 import { NapcatMediaSource } from './napcat/media-source.ts';
 import { Reconciler } from './reconcile.ts';
 import { HoleFiller } from './history.ts';
+import { QqHealth, type QqHealthInfo } from './health.ts';
 import type { ActiveChats } from '../sync/active-chats.ts';
 
 export interface UpstreamConfig {
@@ -33,12 +34,24 @@ export function createUpstream(
     onCall?: InboxOptions['onCall'];
     onMemberChanged?: InboxOptions['onMemberChanged'];
     ensurePeople?: InboxOptions['ensurePeople'];
+    /** QQ 在线状态变了（推送掉线通知等）。 */
+    onHealthChange?: (qqAccountId: number, info: QqHealthInfo, previous: QqHealthInfo) => void;
   } = {},
 ) {
   const log = logger.child({ component: 'upstream' });
   const hub = new UpstreamHub(db, ingest, { token: config.token, resolveAccount: () => resolveAccount(db, config.account), logger: log });
+  // reconciler 在下面建；恢复在线时要马上对账补上掉线期间的消息。
+  let onRecovered: (qqAccountId: number) => void = () => undefined;
+  const health = new QqHealth(db, hub, {
+    logger: log,
+    onChange: (qqAccountId, info, previous) => {
+      if (info.state === 'online' && previous.state !== 'online') onRecovered(qqAccountId);
+      hooks.onHealthChange?.(qqAccountId, info, previous);
+    },
+  });
   const inbox = new InboxProcessor(db, ingest, {
     logger: log,
+    onEvent: (qqAccountId, payload) => health.onEvent(qqAccountId, payload),
     ...(hooks.onMediaQueued ? { onMediaQueued: hooks.onMediaQueued } : {}),
     ...(hooks.onCall ? { onCall: hooks.onCall } : {}),
     ...(hooks.onMemberChanged ? { onMemberChanged: hooks.onMemberChanged } : {}),
@@ -46,6 +59,7 @@ export function createUpstream(
   });
   const history = new HoleFiller(db, hub, inbox, hooks.activeChats ?? null, {
     requestIntervalMs: config.backfillIntervalMs,
+    canVerify: (qqAccountId) => health.canBackfill(qqAccountId),
     logger: log,
   });
   const reconciler = new Reconciler(db, hub, inbox, history, {
@@ -55,9 +69,17 @@ export function createUpstream(
   });
   const mediaSource = new NapcatMediaSource(db, hub);
   hub.onEvents = (qqAccountId) => inbox.poke(qqAccountId);
+  let connecting = false;
+  onRecovered = (qqAccountId) => {
+    if (!connecting && hub.isConnected(qqAccountId)) reconciler.schedule(qqAccountId, { delayMs: 0 });
+  };
   const timers: NodeJS.Timeout[] = [];
   const secondPass = new Map<number, NodeJS.Timeout>();
   hub.onConnected = (info) => {
+    // 重新连上算恢复在线；对账由下面这次（等 3 秒，先让积压的实时事件入库）负责，不用 onRecovered 马上再来一次。
+    connecting = true;
+    health.onConnected(info.qqAccountId);
+    connecting = false;
     reconciler.schedule(info.qqAccountId);
     // 刚登录时内核的最近会话快照可能还是旧的（见 reconcile.ts 开头），过一会儿再对一次。
     clearTimeout(secondPass.get(info.qqAccountId));
@@ -74,6 +96,7 @@ export function createUpstream(
     inbox,
     reconciler,
     history,
+    health,
     mediaSource,
     async start() {
       // 上次退出时没处理完的事件。
@@ -99,17 +122,19 @@ export function createUpstream(
           void rows<{ id: number }>(db, sql`select id from qq_accounts`)
             .then((list) => {
               for (const { id } of list) {
-                if (hub.isConnected(id)) reconciler.schedule(id, { delayMs: 0, skipRecentMs: RECONCILE_SKIP_RECENT_MS });
+                if (hub.isConnected(id) && health.canBackfill(id)) reconciler.schedule(id, { delayMs: 0, skipRecentMs: RECONCILE_SKIP_RECENT_MS });
               }
             })
             .catch((error: unknown) => log.warn({ err: error }, 'scheduled reconcile failed'));
         }, RECONCILE_INTERVAL_MS),
       );
       for (const t of timers) t.unref();
+      health.start(async () => (await rows<{ id: number }>(db, sql`select id from qq_accounts`)).map((r) => Number(r.id)));
     },
     async stop() {
       for (const t of timers) clearInterval(t);
       for (const t of secondPass.values()) clearTimeout(t);
+      health.stop();
       hub.close();
       await inbox.idle();
     },

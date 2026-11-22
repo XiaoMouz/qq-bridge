@@ -20,6 +20,118 @@ fileprivate nonisolated struct _GeneratedWithProtocGenSwiftVersion: SwiftProtobu
   typealias Version = _2
 }
 
+public nonisolated enum Qqbridge_V1_QqHealth: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+  case online // = 1
+
+  /// 疑似掉线：长时间没消息，或发消息报网络错误。
+  case suspect // = 2
+
+  /// 掉线：被下线、连续连不上 QQ 服务器，或静默太久。需要重新登录。
+  case offline // = 3
+
+  /// 插件没连着服务端。
+  case disconnected // = 4
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .online
+    case 2: self = .suspect
+    case 3: self = .offline
+    case 4: self = .disconnected
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .online: return 1
+    case .suspect: return 2
+    case .offline: return 3
+    case .disconnected: return 4
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Qqbridge_V1_QqHealth] = [
+    .unspecified,
+    .online,
+    .suspect,
+    .offline,
+    .disconnected,
+  ]
+
+}
+
+public nonisolated enum Qqbridge_V1_ArchiveAdvice: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+
+  /// 存档完整。
+  case none // = 1
+
+  /// QQ 掉线：收不到新消息、缺口也补不了，先重新登录（之后自动补齐）。
+  case relogin // = 2
+
+  /// 有缺口：可以立即补齐（FillHolesNow）。
+  case fillNow // = 3
+
+  /// 正在补，等着就行。
+  case wait // = 4
+
+  /// 最近掉过线或有拉取失败：建议重新核对（RecheckArchive）。
+  case recheck // = 5
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .none
+    case 2: self = .relogin
+    case 3: self = .fillNow
+    case 4: self = .wait
+    case 5: self = .recheck
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .none: return 1
+    case .relogin: return 2
+    case .fillNow: return 3
+    case .wait: return 4
+    case .recheck: return 5
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Qqbridge_V1_ArchiveAdvice] = [
+    .unspecified,
+    .none,
+    .relogin,
+    .fillNow,
+    .wait,
+    .recheck,
+  ]
+
+}
+
 public nonisolated struct Qqbridge_V1_GetStatusRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -41,7 +153,7 @@ public nonisolated struct Qqbridge_V1_QqStatus: Sendable {
 
   public var nickname: String = String()
 
-  /// 插件是否连着服务端。
+  /// 插件连接且 QQ 没有判为掉线（health 不是 OFFLINE）；为 false 时客户端显示掉线登录入口。
   public var connected: Bool = false
 
   public var connectedAt: Int64 = 0
@@ -50,6 +162,15 @@ public nonisolated struct Qqbridge_V1_QqStatus: Sendable {
 
   /// 最后收到上游事件的时间（unix 秒）。
   public var lastEventAt: Int64 = 0
+
+  /// 服务端综合静默、探测、下线事件判断的实际状态（插件连着不代表 QQ 在线）。
+  public var health: Qqbridge_V1_QqHealth = .unspecified
+
+  /// 疑似掉线 / 掉线的原因（中文，可直接显示）；在线时为空。
+  public var healthReason: String = String()
+
+  /// 进入当前状态的时间（unix 秒）。
+  public var healthSince: Int64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -83,6 +204,17 @@ public nonisolated struct Qqbridge_V1_ArchiveSummary: Sendable {
   public var missingSeqs: UInt64 = 0
 
   public var deepArchiveChats: UInt32 = 0
+
+  /// 建议的操作和说明（中文，可直接显示）。
+  public var advice: Qqbridge_V1_ArchiveAdvice = .unspecified
+
+  public var adviceText: String = String()
+
+  /// 正在对账或补缺口。
+  public var filling: Bool = false
+
+  /// advice 为 RECHECK 时建议从这个时间（unix 秒）开始重新核对；0 = 最近 24 小时。
+  public var recheckSince: Int64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -429,9 +561,43 @@ public nonisolated struct Qqbridge_V1_FillHolesNowResponse: Sendable {
   public init() {}
 }
 
+public nonisolated struct Qqbridge_V1_RecheckArchiveRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 从这个时间（unix 秒）之后重新核对；0 = 最近 24 小时。
+  public var since: Int64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Qqbridge_V1_RecheckArchiveResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 清掉了已核对区间的会话数。
+  public var chats: UInt32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "qqbridge.v1"
+
+nonisolated extension Qqbridge_V1_QqHealth: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0QQ_HEALTH_UNSPECIFIED\0\u{1}QQ_HEALTH_ONLINE\0\u{1}QQ_HEALTH_SUSPECT\0\u{1}QQ_HEALTH_OFFLINE\0\u{1}QQ_HEALTH_DISCONNECTED\0")
+}
+
+nonisolated extension Qqbridge_V1_ArchiveAdvice: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ARCHIVE_ADVICE_UNSPECIFIED\0\u{1}ARCHIVE_ADVICE_NONE\0\u{1}ARCHIVE_ADVICE_RELOGIN\0\u{1}ARCHIVE_ADVICE_FILL_NOW\0\u{1}ARCHIVE_ADVICE_WAIT\0\u{1}ARCHIVE_ADVICE_RECHECK\0")
+}
 
 nonisolated extension Qqbridge_V1_GetStatusRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetStatusRequest"
@@ -454,7 +620,7 @@ nonisolated extension Qqbridge_V1_GetStatusRequest: SwiftProtobuf.Message, Swift
 
 nonisolated extension Qqbridge_V1_QqStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".QqStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}qq_account_id\0\u{1}uin\0\u{1}nickname\0\u{1}connected\0\u{3}connected_at\0\u{3}plugin_version\0\u{3}last_event_at\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}qq_account_id\0\u{1}uin\0\u{1}nickname\0\u{1}connected\0\u{3}connected_at\0\u{3}plugin_version\0\u{3}last_event_at\0\u{1}health\0\u{3}health_reason\0\u{3}health_since\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -469,6 +635,9 @@ nonisolated extension Qqbridge_V1_QqStatus: SwiftProtobuf.Message, SwiftProtobuf
       case 5: try { try decoder.decodeSingularInt64Field(value: &self.connectedAt) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.pluginVersion) }()
       case 7: try { try decoder.decodeSingularInt64Field(value: &self.lastEventAt) }()
+      case 8: try { try decoder.decodeSingularEnumField(value: &self.health) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.healthReason) }()
+      case 10: try { try decoder.decodeSingularInt64Field(value: &self.healthSince) }()
       default: break
       }
     }
@@ -496,6 +665,15 @@ nonisolated extension Qqbridge_V1_QqStatus: SwiftProtobuf.Message, SwiftProtobuf
     if self.lastEventAt != 0 {
       try visitor.visitSingularInt64Field(value: self.lastEventAt, fieldNumber: 7)
     }
+    if self.health != .unspecified {
+      try visitor.visitSingularEnumField(value: self.health, fieldNumber: 8)
+    }
+    if !self.healthReason.isEmpty {
+      try visitor.visitSingularStringField(value: self.healthReason, fieldNumber: 9)
+    }
+    if self.healthSince != 0 {
+      try visitor.visitSingularInt64Field(value: self.healthSince, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -507,6 +685,9 @@ nonisolated extension Qqbridge_V1_QqStatus: SwiftProtobuf.Message, SwiftProtobuf
     if lhs.connectedAt != rhs.connectedAt {return false}
     if lhs.pluginVersion != rhs.pluginVersion {return false}
     if lhs.lastEventAt != rhs.lastEventAt {return false}
+    if lhs.health != rhs.health {return false}
+    if lhs.healthReason != rhs.healthReason {return false}
+    if lhs.healthSince != rhs.healthSince {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -554,7 +735,7 @@ nonisolated extension Qqbridge_V1_InboxStatus: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Qqbridge_V1_ArchiveSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ArchiveSummary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}chats_with_holes\0\u{3}missing_seqs\0\u{3}deep_archive_chats\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}chats_with_holes\0\u{3}missing_seqs\0\u{3}deep_archive_chats\0\u{1}advice\0\u{3}advice_text\0\u{1}filling\0\u{3}recheck_since\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -565,6 +746,10 @@ nonisolated extension Qqbridge_V1_ArchiveSummary: SwiftProtobuf.Message, SwiftPr
       case 1: try { try decoder.decodeSingularUInt32Field(value: &self.chatsWithHoles) }()
       case 2: try { try decoder.decodeSingularUInt64Field(value: &self.missingSeqs) }()
       case 3: try { try decoder.decodeSingularUInt32Field(value: &self.deepArchiveChats) }()
+      case 4: try { try decoder.decodeSingularEnumField(value: &self.advice) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.adviceText) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.filling) }()
+      case 7: try { try decoder.decodeSingularInt64Field(value: &self.recheckSince) }()
       default: break
       }
     }
@@ -580,6 +765,18 @@ nonisolated extension Qqbridge_V1_ArchiveSummary: SwiftProtobuf.Message, SwiftPr
     if self.deepArchiveChats != 0 {
       try visitor.visitSingularUInt32Field(value: self.deepArchiveChats, fieldNumber: 3)
     }
+    if self.advice != .unspecified {
+      try visitor.visitSingularEnumField(value: self.advice, fieldNumber: 4)
+    }
+    if !self.adviceText.isEmpty {
+      try visitor.visitSingularStringField(value: self.adviceText, fieldNumber: 5)
+    }
+    if self.filling != false {
+      try visitor.visitSingularBoolField(value: self.filling, fieldNumber: 6)
+    }
+    if self.recheckSince != 0 {
+      try visitor.visitSingularInt64Field(value: self.recheckSince, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -587,6 +784,10 @@ nonisolated extension Qqbridge_V1_ArchiveSummary: SwiftProtobuf.Message, SwiftPr
     if lhs.chatsWithHoles != rhs.chatsWithHoles {return false}
     if lhs.missingSeqs != rhs.missingSeqs {return false}
     if lhs.deepArchiveChats != rhs.deepArchiveChats {return false}
+    if lhs.advice != rhs.advice {return false}
+    if lhs.adviceText != rhs.adviceText {return false}
+    if lhs.filling != rhs.filling {return false}
+    if lhs.recheckSince != rhs.recheckSince {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1290,6 +1491,66 @@ nonisolated extension Qqbridge_V1_FillHolesNowResponse: SwiftProtobuf.Message, S
   }
 
   public static func ==(lhs: Qqbridge_V1_FillHolesNowResponse, rhs: Qqbridge_V1_FillHolesNowResponse) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Qqbridge_V1_RecheckArchiveRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RecheckArchiveRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}since\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt64Field(value: &self.since) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.since != 0 {
+      try visitor.visitSingularInt64Field(value: self.since, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Qqbridge_V1_RecheckArchiveRequest, rhs: Qqbridge_V1_RecheckArchiveRequest) -> Bool {
+    if lhs.since != rhs.since {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Qqbridge_V1_RecheckArchiveResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RecheckArchiveResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}chats\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.chats) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.chats != 0 {
+      try visitor.visitSingularUInt32Field(value: self.chats, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Qqbridge_V1_RecheckArchiveResponse, rhs: Qqbridge_V1_RecheckArchiveResponse) -> Bool {
+    if lhs.chats != rhs.chats {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

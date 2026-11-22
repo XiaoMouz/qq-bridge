@@ -395,6 +395,47 @@ export class PushNotifier {
     return sent;
   }
 
+  /**
+   * QQ 掉线（QqHealth 判为 offline）：通知这个 QQ 号所属账号的所有设备去重新登录。
+   * 不受「手机通知已关闭」影响——这时候不登录就什么消息都收不到了。
+   */
+  async notifyQqOffline(qqAccountId: number, reason: string): Promise<number> {
+    const devices = await rows<{ id: number; platform: string; apns_token: string; apns_env: string | null }>(
+      this.db,
+      sql`select d.id, d.platform, d.apns_token, d.apns_env
+            from devices d join qq_accounts q on q.account_id = d.account_id
+           where q.id = ${qqAccountId} and d.revoked_at is null and d.apns_token is not null`,
+    );
+    let sent = 0;
+    const attempted = new Set<string>();
+    for (const d of devices) {
+      const env: ApnsEnv = d.apns_env === 'sandbox' ? 'sandbox' : 'production';
+      const key = endpointKey(d.platform, env, d.apns_token);
+      if (attempted.has(key)) continue;
+      attempted.add(key);
+      const result = await this.sender.send({
+        token: d.apns_token,
+        platform: d.platform,
+        env,
+        collapseId: 'qq-offline',
+        ttlSec: 24 * 3600,
+        payload: {
+          aps: {
+            alert: { title: 'QQ 已掉线', body: `${reason}。打开 BetterChat 重新登录。` },
+            'thread-id': 'qq-offline',
+          },
+          qqOffline: true,
+        },
+      });
+      if (result.ok) sent++;
+      else if (result.invalidToken) {
+        await this.db.execute(sql`update devices set apns_token = null where id = ${d.id} and apns_token = ${d.apns_token}`);
+      }
+    }
+    this.opts.logger?.info({ qqAccountId, sent }, 'qq offline notice pushed');
+    return sent;
+  }
+
   /** 这条消息的通知内容；不该推时返回 null。 */
   async build(event: NewMessageEvent): Promise<Notification | null> {
     const m = await maybeOne<MessageInfo>(

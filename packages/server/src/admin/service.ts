@@ -5,7 +5,11 @@ import { maybeOne, one, rows, type Db } from '../db/client.ts';
 import type { CallRecord, CallService } from '../calls/service.ts';
 import type { MediaService } from '../media/service.ts';
 import type { HoleFiller } from '../upstream/history.ts';
+import type { QqHealth, QqHealthState } from '../upstream/health.ts';
 import type { UpstreamHub } from '../upstream/hub.ts';
+import type { Reconciler } from '../upstream/reconcile.ts';
+
+export type ArchiveAdvice = 'none' | 'relogin' | 'fill_now' | 'wait' | 'recheck';
 
 export interface SystemStatus {
   qq: {
@@ -16,9 +20,22 @@ export interface SystemStatus {
     connectedAt: Date | null;
     pluginVersion: string;
     lastEventAt: Date | null;
+    /** disconnected = 插件没连着。 */
+    health: QqHealthState | 'disconnected';
+    healthReason: string;
+    healthSince: Date | null;
   }[];
   inbox: { pending: number; failed: number; ignored24h: number };
-  archive: { chatsWithHoles: number; missingSeqs: number; deepArchiveChats: number };
+  archive: {
+    chatsWithHoles: number;
+    missingSeqs: number;
+    deepArchiveChats: number;
+    advice: ArchiveAdvice;
+    adviceText: string;
+    filling: boolean;
+    /** advice = recheck 时建议从哪里开始；null = 最近 24 小时。 */
+    recheckSince: Date | null;
+  };
   media: { pending: number; failed: number; expired: number };
   outbox: { pending: number; failed: number };
   calls: {
@@ -58,7 +75,9 @@ export class AdminService {
     private readonly db: Db,
     private readonly deps: {
       upstream: () => Pick<UpstreamHub, 'call' | 'isConnected' | 'connections'> | null;
-      history: () => Pick<HoleFiller, 'holes' | 'schedule'> | null;
+      history: () => Pick<HoleFiller, 'holes' | 'schedule' | 'isRunning' | 'lastReport' | 'recheck'> | null;
+      health?: () => Pick<QqHealth, 'info' | 'lastOutage'> | null;
+      reconciler?: () => Pick<Reconciler, 'schedule' | 'isRunning'> | null;
       calls: () => Pick<CallService, 'configured' | 'gatewayStatus' | 'active'>;
       media: Pick<MediaService, 'storageOverview' | 'hasColdTier'>;
     },
@@ -83,6 +102,13 @@ export class AdminService {
     const idList = ids.length ? sql.join(ids.map((i) => sql`${i}`), sql`, `) : sql`null`;
     const hub = this.deps.upstream();
     const conns = new Map((hub?.connections() ?? []).map((c) => [c.qqAccountId, c]));
+    // 2026-11-22 实测：QQ 身份失效后插件 WebSocket 仍存活、get_status 也大多回答在线，在线与否以 QqHealth 的判断为准
+    // （静默、探测、下线事件，见 upstream/health.ts）。
+    const health = this.deps.health?.() ?? null;
+    const healthOf = (id: number) => {
+      if (!hub?.isConnected(id)) return { state: 'disconnected' as const, reason: 'QQ 插件没连上服务器', since: 0 };
+      return health?.info(id) ?? { state: 'online' as const, reason: '', since: 0 };
+    };
     // 问插件（通话桥）、问网关、存储总量和下面的数据库统计互不依赖：先一起发出去。
     // 2026-10-24 实测：原来逐个等，状态页每次 0.5–2.4 秒。
     const calls = this.deps.calls();
@@ -143,23 +169,28 @@ export class AdminService {
 
     // 通话桥：插件里的状态要问插件（QQ 离线时拿不到）。
     const [bridge, gateway, activeCall, overview] = await Promise.all([bridgeQuery, gatewayQuery, activeCallQuery, storageQuery]);
+    const advice = this.advice(ids, healthOf, chatsWithHoles, missingSeqs);
     const stats = (bridge.stats ?? {}) as { lastError?: string | null };
 
     return {
       qq: accounts.map((a) => {
         const conn = conns.get(Number(a.id));
+        const h = healthOf(Number(a.id));
         return {
           qqAccountId: Number(a.id),
           uin: Number(a.uin),
           nickname: a.nickname ?? '',
-          connected: Boolean(conn),
+          connected: Boolean(conn) && h.state !== 'disconnected' && h.state !== 'offline',
           connectedAt: conn?.connectedAt ?? null,
           pluginVersion: conn?.pluginVersion ?? '',
           lastEventAt: lastEvents.get(Number(a.id)) ?? null,
+          health: h.state,
+          healthReason: h.reason,
+          healthSince: h.since ? new Date(h.since) : null,
         };
       }),
       inbox: { pending: inbox.pending, failed: inbox.failed, ignored24h: inbox.ignored },
-      archive: { chatsWithHoles, missingSeqs, deepArchiveChats: deep.n },
+      archive: { chatsWithHoles, missingSeqs, deepArchiveChats: deep.n, ...advice },
       media,
       outbox,
       calls: {
@@ -175,6 +206,59 @@ export class AdminService {
       storage: { hotBytes: overview.hotBytes, coldBytes: overview.coldBytes, coldTierEnabled: this.deps.media.hasColdTier },
       serverStartedAt: startedAt,
     };
+  }
+
+  /**
+   * 存档的建议操作：QQ 不在线 → 先重新登录；正在补 → 等；有缺口 → 立即补齐；
+   * 最近 24 小时掉过线、或上一轮有拉取失败 → 建议重新核对（掉线期间的区间可能没核对到）。
+   */
+  private advice(
+    ids: number[],
+    healthOf: (id: number) => { state: QqHealthState | 'disconnected'; reason: string; since: number },
+    chatsWithHoles: number,
+    missingSeqs: number,
+  ): Pick<SystemStatus['archive'], 'advice' | 'adviceText' | 'filling' | 'recheckSince'> {
+    const history = this.deps.history();
+    const reconciler = this.deps.reconciler?.() ?? null;
+    const filling = ids.some((id) => history?.isRunning(id) || reconciler?.isRunning(id));
+    const down = ids.map(healthOf).find((h) => h.state !== 'online');
+    if (down) {
+      const since = down.since ? `${clock(new Date(down.since))} 起` : '';
+      return {
+        advice: 'relogin',
+        adviceText: `${down.reason}。${since}收不到新消息，缺口也补不了；重新登录 QQ 后会自动补齐。`,
+        filling,
+        recheckSince: null,
+      };
+    }
+    const holesText = missingSeqs > 0 ? `${chatsWithHoles} 个会话缺 ${missingSeqs} 条` : '';
+    if (filling) return { advice: 'wait', adviceText: holesText ? `正在补齐（${holesText}）。` : '正在对账。', filling, recheckSince: null };
+    if (missingSeqs > 0) {
+      return { advice: 'fill_now', adviceText: `${holesText}，一般会在 10 分钟内自动补上；也可以立即补齐。`, filling, recheckSince: null };
+    }
+    const now = Date.now();
+    const outage = ids
+      .map((id) => this.deps.health?.()?.lastOutage(id) ?? null)
+      .filter((o): o is { from: number; to: number } => o !== null && now - o.to < 24 * 3600_000)
+      .sort((a, b) => a.from - b.from)[0];
+    if (outage) {
+      return {
+        advice: 'recheck',
+        adviceText: `QQ 在 ${clock(new Date(outage.from))}–${clock(new Date(outage.to))} 掉过线，已自动补齐。如果还发现缺消息，可以重新核对这段时间。`,
+        filling,
+        recheckSince: new Date(outage.from),
+      };
+    }
+    const failed = ids.map((id) => history?.lastReport(id)).find((r) => r && (r.failed > 0 || r.chatErrors > 0));
+    if (failed) {
+      return {
+        advice: 'recheck',
+        adviceText: `上一轮补缺口有 ${failed.failed + failed.chatErrors} 处没拉成功，可以重新核对最近 24 小时。`,
+        filling,
+        recheckSince: null,
+      };
+    }
+    return { advice: 'none', adviceText: '', filling, recheckSince: null };
   }
 
   /** 有值就先给，超过 30 秒的在后台刷新（客户端每 20 秒拉一次，不该让其中一次去等插件和网关的往返）。 */
@@ -269,8 +353,28 @@ export class AdminService {
     return true;
   }
 
+  /** 立即对账并补缺口（对账完会接着补缺口）。 */
   async fillHolesNow(accountId: number): Promise<void> {
     const ids = await rows<{ id: number }>(this.db, sql`select id from qq_accounts where account_id = ${accountId}`);
-    for (const { id } of ids) this.deps.history()?.schedule(Number(id));
+    const reconciler = this.deps.reconciler?.() ?? null;
+    for (const { id } of ids) {
+      if (reconciler) reconciler.schedule(Number(id), { delayMs: 0 });
+      else this.deps.history()?.schedule(Number(id));
+    }
   }
+
+  /** 重新核对 since 之后（默认最近 24 小时），然后对账、补缺口。返回清掉已核对区间的会话数。 */
+  async recheckArchive(accountId: number, since: Date | null): Promise<number> {
+    const from = since ?? new Date(Date.now() - 24 * 3600_000);
+    const ids = await rows<{ id: number }>(this.db, sql`select id from qq_accounts where account_id = ${accountId}`);
+    let chats = 0;
+    for (const { id } of ids) chats += (await this.deps.history()?.recheck(Number(id), from)) ?? 0;
+    await this.fillHolesNow(accountId);
+    return chats;
+  }
+}
+
+/** 北京时间的「月-日 时:分」（服务端和用户都在 UTC+8）。 */
+function clock(d: Date): string {
+  return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
 }

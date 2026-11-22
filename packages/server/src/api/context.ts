@@ -28,6 +28,8 @@ import type { StorageBackend } from '../media/store.ts';
 import type { UploadService } from '../media/upload.ts';
 import type { OutboxService } from '../outbox/service.ts';
 import type { HoleFiller } from '../upstream/history.ts';
+import type { QqHealth, QqHealthInfo } from '../upstream/health.ts';
+import type { Reconciler } from '../upstream/reconcile.ts';
 import type { UpstreamHub } from '../upstream/hub.ts';
 import { NotFoundError } from '../sync/difference.ts';
 import type { OnlineDevices } from '../sync/online-devices.ts';
@@ -56,7 +58,10 @@ export interface ApiDeps {
   /** 上游（NapCat 插件）；没有配置 UPSTREAM_TOKEN 时为 null。发送、撤回、已读回写都经过它。 */
   upstream: Pick<UpstreamHub, 'call' | 'isConnected' | 'connections'> | null;
   /** 懒回填：往上翻页翻过了服务端最早的一条时，现场向 QQ 拉一页。没有上游时为 null。 */
-  history: Pick<HoleFiller, 'backfillOlder' | 'ensureMessage' | 'holes' | 'schedule'> | null;
+  history: Pick<HoleFiller, 'backfillOlder' | 'ensureMessage' | 'holes' | 'schedule' | 'isRunning' | 'lastReport' | 'recheck'> | null;
+  /** QQ 是否真的在线（静默、探测、下线事件）；没有上游时为 null。 */
+  health: Pick<QqHealth, 'info' | 'lastOutage' | 'onSendError'> | null;
+  reconciler: Pick<Reconciler, 'schedule' | 'isRunning'> | null;
   calls: CallService;
   interactions: MessageInteractions;
   forwards: ForwardService;
@@ -87,6 +92,8 @@ export interface ApiDeps {
   phoneAutoMute: PhoneAutoMute;
   /** 手动关了「通知手机」：给其他手机推「通知已关闭」。没配 APNs 时为 null。 */
   onPhoneNotificationsOff: ((accountId: number, exceptDeviceId: number) => void) | null;
+  /** QQ 在线状态变了（app.ts 里接推送：判为掉线时通知所有设备）。 */
+  onQqHealthChange: ((qqAccountId: number, info: QqHealthInfo, previous: QqHealthInfo) => void) | null;
   logger: Logger;
 }
 

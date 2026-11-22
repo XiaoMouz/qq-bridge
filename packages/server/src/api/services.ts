@@ -6,6 +6,8 @@ import { Code, ConnectError, type ConnectRouter, type ServiceImpl } from '@conne
 import {
   AdminService,
   ApnsEnvironment,
+  ArchiveAdvice,
+  QqHealth,
   AuthService,
   CallService,
   ContactService,
@@ -1311,9 +1313,22 @@ function adminService(deps: ApiDeps): ServiceImpl<typeof AdminService> {
     async getStatus(_req, ctx) {
       const s = await deps.admin.status(requireAuth(ctx).accountId);
       return {
-        qq: s.qq.map((q) => ({ ...q, qqAccountId: BigInt(q.qqAccountId), uin: BigInt(q.uin), connectedAt: secs(q.connectedAt), lastEventAt: secs(q.lastEventAt) })),
+        qq: s.qq.map((q) => ({
+          ...q,
+          qqAccountId: BigInt(q.qqAccountId),
+          uin: BigInt(q.uin),
+          connectedAt: secs(q.connectedAt),
+          lastEventAt: secs(q.lastEventAt),
+          health: QQ_HEALTH[q.health],
+          healthSince: secs(q.healthSince),
+        })),
         inbox: s.inbox,
-        archive: { ...s.archive, missingSeqs: BigInt(s.archive.missingSeqs) },
+        archive: {
+          ...s.archive,
+          missingSeqs: BigInt(s.archive.missingSeqs),
+          advice: ARCHIVE_ADVICE[s.archive.advice],
+          recheckSince: secs(s.archive.recheckSince),
+        },
         media: s.media,
         outbox: s.outbox,
         calls: {
@@ -1365,8 +1380,27 @@ function adminService(deps: ApiDeps): ServiceImpl<typeof AdminService> {
       await deps.admin.fillHolesNow(requireAuth(ctx).accountId);
       return {};
     },
+    async recheckArchive(req, ctx) {
+      const since = req.since > 0n ? new Date(toSafeNumber(req.since, 'since') * 1000) : null;
+      return { chats: await deps.admin.recheckArchive(requireAuth(ctx).accountId, since) };
+    },
   };
 }
+
+const QQ_HEALTH = {
+  online: QqHealth.ONLINE,
+  suspect: QqHealth.SUSPECT,
+  offline: QqHealth.OFFLINE,
+  disconnected: QqHealth.DISCONNECTED,
+} as const;
+
+const ARCHIVE_ADVICE = {
+  none: ArchiveAdvice.NONE,
+  relogin: ArchiveAdvice.RELOGIN,
+  fill_now: ArchiveAdvice.FILL_NOW,
+  wait: ArchiveAdvice.WAIT,
+  recheck: ArchiveAdvice.RECHECK,
+} as const;
 
 /** 本机的 LiveKit 信令端口（deploy/docker-compose.yml 只开在回环上）。 */
 const LOCAL_LIVEKIT_URL = 'ws://127.0.0.1:7880';
