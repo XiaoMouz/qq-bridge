@@ -86,4 +86,43 @@ describe('Reconciler', () => {
     );
     expect(seqs.map((r) => r.seq)).toEqual(Array.from({ length: 30 }, (_, i) => 971 + i));
   });
+
+  it('scheduled runs skip chats still receiving messages and only catch up quiet chat tails', async () => {
+    const { ingest } = services(t.db);
+    const acc = await createTestAccount(t.db, ingest);
+    const qq = new FakeQq(acc.uin);
+    // msgTime = 1_700_000_000 + seq：700020 的最新一条（seq 20）比 now 早 1 秒，700021 的（seq 8）早一小时以上。
+    qq.chat(2, '700020', 20, () => '20002');
+    qq.chat(2, '700021', 8, () => '20002');
+    for (let seq = 1; seq <= 15; seq++) await ingest.ingestMessage(acc.qqAccountId, textMessage('group', 700020, seq, 20002));
+    for (let seq = 1; seq <= 5; seq++) await ingest.ingestMessage(acc.qqAccountId, textMessage('group', 700021, seq, 20002));
+
+    const inbox = new InboxProcessor(t.db, ingest);
+    const history = new HoleFiller(t.db, qq, inbox, null, { sleep: async () => {} });
+    const now = () => (1_700_000_000 + 21) * 1000;
+    const reconciler = new Reconciler(t.db, qq, inbox, history, { sleep: async () => {}, now });
+    expect(await reconciler.run(acc.qqAccountId, { skipRecentMs: 120_000 })).toMatchObject({ gapFilledChats: 0, messages: 0 });
+
+    const quiet = () => (1_700_000_000 + 8 + 3600) * 1000;
+    const later = new Reconciler(t.db, qq, inbox, history, { sleep: async () => {}, now: quiet });
+    const report = await later.run(acc.qqAccountId, { skipRecentMs: 120_000 });
+    expect(report).toMatchObject({ gapFilledChats: 2 });
+    expect(await chatState(acc, 700021)).toMatchObject({ n: 8, top_seq: 8 });
+  });
+
+  it('runs again after the current run when scheduled while running', async () => {
+    const { ingest } = services(t.db);
+    const acc = await createTestAccount(t.db, ingest);
+    const qq = new FakeQq(acc.uin);
+    qq.chat(2, '700030', 3, () => '20002');
+    const inbox = new InboxProcessor(t.db, ingest);
+    const history = new HoleFiller(t.db, qq, inbox, null, { sleep: async () => {} });
+    const finished: number[] = [];
+    const reconciler = new Reconciler(t.db, qq, inbox, history, { sleep: async () => {}, onFinished: (id) => finished.push(id) });
+    reconciler.schedule(acc.qqAccountId);
+    reconciler.schedule(acc.qqAccountId, { delayMs: 0 });
+    await reconciler.idle();
+    expect(qq.calls.filter((c) => c.action === 'x.recent_contacts')).toHaveLength(2);
+    expect(finished).toEqual([acc.qqAccountId]); // 补缺口只在最后一轮之后安排一次
+  });
 });

@@ -18,6 +18,10 @@ export interface UpstreamConfig {
   inboxRetentionDays: number;
 }
 
+const RECONCILE_SECOND_PASS_MS = 60_000;
+const RECONCILE_INTERVAL_MS = 10 * 60_000;
+const RECONCILE_SKIP_RECENT_MS = 2 * 60_000;
+
 export function createUpstream(
   db: Db,
   ingest: IngestService,
@@ -51,9 +55,19 @@ export function createUpstream(
   });
   const mediaSource = new NapcatMediaSource(db, hub);
   hub.onEvents = (qqAccountId) => inbox.poke(qqAccountId);
-  hub.onConnected = (info) => reconciler.schedule(info.qqAccountId);
-
   const timers: NodeJS.Timeout[] = [];
+  const secondPass = new Map<number, NodeJS.Timeout>();
+  hub.onConnected = (info) => {
+    reconciler.schedule(info.qqAccountId);
+    // 刚登录时内核的最近会话快照可能还是旧的（见 reconcile.ts 开头），过一会儿再对一次。
+    clearTimeout(secondPass.get(info.qqAccountId));
+    const t = setTimeout(() => {
+      secondPass.delete(info.qqAccountId);
+      if (hub.isConnected(info.qqAccountId)) reconciler.schedule(info.qqAccountId, { delayMs: 0 });
+    }, RECONCILE_SECOND_PASS_MS);
+    t.unref();
+    secondPass.set(info.qqAccountId, t);
+  };
   let lastLogged = 0;
   return {
     hub,
@@ -79,12 +93,23 @@ export function createUpstream(
           24 * 3600_000,
         ),
       );
+      // 定时：先对账（补会话末尾的缺口），对完接着补缺口（onFinished → history.schedule）。
+      timers.push(
+        setInterval(() => {
+          void rows<{ id: number }>(db, sql`select id from qq_accounts`)
+            .then((list) => {
+              for (const { id } of list) {
+                if (hub.isConnected(id)) reconciler.schedule(id, { delayMs: 0, skipRecentMs: RECONCILE_SKIP_RECENT_MS });
+              }
+            })
+            .catch((error: unknown) => log.warn({ err: error }, 'scheduled reconcile failed'));
+        }, RECONCILE_INTERVAL_MS),
+      );
       for (const t of timers) t.unref();
-      history.start(async () => (await rows<{ id: number }>(db, sql`select id from qq_accounts`)).map((r) => r.id));
     },
     async stop() {
       for (const t of timers) clearInterval(t);
-      history.stop();
+      for (const t of secondPass.values()) clearTimeout(t);
       hub.close();
       await inbox.idle();
     },

@@ -3,6 +3,9 @@
 // - 服务端落后的会话：补齐断线期间漏掉的消息（每个会话最多 maxGapFill 条，更早的交给深度归档 / 懒回填）。
 // 请求按 UPSTREAM_BACKFILL_INTERVAL_MS（加随机抖动）限速，防风控；每条消息单独入库，实时消息可以随时插队。
 // 拉取与"已核对区间"的记录由 HoleFiller.fetchOlder 负责（见 history.ts）。
+// 2026-11-22 实测：QQ 会话 03:02 静默失效、16:08 重新登录，连上 3 秒后的对账只看到 3 个会话落后——刚登录时内核的最近会话快照还是旧的；
+// 之后才有新消息的会话由 HoleFiller 补上，再没人说话的 17 个群末尾约 560 条一直缺着（缺口只认首尾之间）。
+// 所以连上后 60 秒再对一次，之后每 10 分钟定时对一次（见 index.ts）。
 import { sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { maybeOne, one, type Db } from '../db/client.ts';
@@ -22,6 +25,17 @@ export interface ReconcileOptions {
   onFinished?: (qqAccountId: number) => void;
   logger?: Logger;
   sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+export interface ReconcileRunOptions {
+  /** 连上后先等多久（默认 startDelayMs）。 */
+  delayMs?: number;
+  /**
+   * 跳过最新一条在这段时间内的会话：定时对账用。它们还在收实时消息，落后的部分会在中间形成缺口，交给 HoleFiller；
+   * 只看「之后再没人说话」的会话末尾。避免和正在入库的实时消息抢。
+   */
+  skipRecentMs?: number;
 }
 
 export interface ReconcileReport {
@@ -42,6 +56,8 @@ interface RecentContact {
 export class Reconciler {
   private readonly running = new Map<number, Promise<ReconcileReport>>();
   private readonly o: Required<Omit<ReconcileOptions, 'logger' | 'onFinished'>> & Pick<ReconcileOptions, 'logger' | 'onFinished'>;
+  /** 正在跑时又被安排的：跑完再来一次（连上后的第二轮不能因为第一轮还没完就丢了）。 */
+  private readonly again = new Map<number, ReconcileRunOptions>();
 
   constructor(
     private readonly db: Db,
@@ -56,16 +72,20 @@ export class Reconciler {
       maxGapFill: 1000,
       startDelayMs: 3000,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      now: () => Date.now(),
       ...opts,
     };
   }
 
-  /** 安排一次对账（同一个 QQ 号同时只跑一个）。 */
-  schedule(qqAccountId: number): void {
-    if (this.running.has(qqAccountId)) return;
+  /** 安排一次对账（同一个 QQ 号同时只跑一个；正在跑时记下，跑完再来一次）。 */
+  schedule(qqAccountId: number, opts: ReconcileRunOptions = {}): void {
+    if (this.running.has(qqAccountId)) {
+      this.again.set(qqAccountId, opts);
+      return;
+    }
     const run = (async () => {
-      await this.o.sleep(this.o.startDelayMs);
-      return this.run(qqAccountId);
+      await this.o.sleep(opts.delayMs ?? this.o.startDelayMs);
+      return this.run(qqAccountId, opts);
     })()
       .then((report) => {
         this.o.logger?.info({ qqAccountId, ...report }, 'upstream reconcile finished');
@@ -77,20 +97,28 @@ export class Reconciler {
       })
       .finally(() => {
         this.running.delete(qqAccountId);
+        const next = this.again.get(qqAccountId);
+        if (next) {
+          this.again.delete(qqAccountId);
+          this.schedule(qqAccountId, { ...next, delayMs: 0 });
+          return;
+        }
         this.o.onFinished?.(qqAccountId);
       });
     this.running.set(qqAccountId, run);
   }
 
   async idle(): Promise<void> {
-    await Promise.all([...this.running.values()]);
+    while (this.running.size) await Promise.all([...this.running.values()]);
   }
 
-  async run(qqAccountId: number): Promise<ReconcileReport> {
+  async run(qqAccountId: number, opts: Pick<ReconcileRunOptions, 'skipRecentMs'> = {}): Promise<ReconcileReport> {
     const { uin: selfUin } = await one<{ uin: number }>(this.db, sql`select uin from qq_accounts where id = ${qqAccountId}`);
     const contacts = await this.hub.call<RecentContact[]>(qqAccountId, 'x.recent_contacts', { count: this.o.recentCount });
     const report: ReconcileReport = { contacts: contacts.length, warmedChats: 0, gapFilledChats: 0, messages: 0, errors: 0 };
+    const recentAfter = opts.skipRecentMs ? this.o.now() - opts.skipRecentMs : null;
     for (const contact of contacts) {
+      if (recentAfter !== null && int(contact.latest?.msgTime) * 1000 > recentAfter) continue;
       try {
         const result = await this.reconcileChat(qqAccountId, selfUin, contact);
         if (!result) continue;

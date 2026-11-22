@@ -1,7 +1,7 @@
 // 存档完整性（docs/design.md 4.5 第 2、4 条）：
 // - chats.verified_ranges 记"已经和 QQ 核对过"的 seq 区间：这些区间里没存的 seq 就是 QQ 上也没有（或已无法拉取）。
 //   已存的消息本身也算已知。会话里 [最早一条, 最新一条] 之间既没存、也没核对过的部分就是缺口。
-// - 缺口补齐（HoleFiller.schedule）：对账之后和定时（默认 10 分钟）各跑一次，正在看的会话优先、新缺口优先，
+// - 缺口补齐（HoleFiller.schedule）：每次对账之后跑一次（对账在连上时和每 10 分钟定时跑，见 index.ts），正在看的会话优先、新缺口优先，
 //   按 requestIntervalMs 限速；每轮最多 maxRequests 次请求，剩下的下一轮接着补。
 // - 懒回填（backfillOlder）：客户端往上翻页翻过了服务端最早的一条时，现场向 QQ 拉一页。
 // - 深度归档（chats.deep_archive_at）：对指定会话从 seq 1 补起，直到 QQ 那边拉不到更早的；排在普通缺口之后。
@@ -44,7 +44,6 @@ export interface HistoryOptions {
   requestIntervalMs?: number;
   /** 一轮缺口补齐最多发多少次请求。 */
   maxRequests?: number;
-  intervalMs?: number;
   logger?: Logger;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -70,7 +69,6 @@ export class HoleFiller {
   /** 状态页触发的后台重算（每个 QQ 号同时只跑一个）。 */
   private readonly holeRefresh = new Map<number, Promise<unknown>>();
   private readonly o: Required<Omit<HistoryOptions, 'logger'>> & Pick<HistoryOptions, 'logger'>;
-  private timer: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly db: Db,
@@ -83,22 +81,9 @@ export class HoleFiller {
       pageSize: 50,
       requestIntervalMs: 1000,
       maxRequests: 600,
-      intervalMs: 10 * 60_000,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       ...opts,
     };
-  }
-
-  /** 定时对所有 QQ 号跑缺口补齐。 */
-  start(accounts: () => Promise<number[]>): void {
-    this.timer = setInterval(() => {
-      void accounts().then((ids) => ids.forEach((id) => this.schedule(id)));
-    }, this.o.intervalMs);
-    this.timer.unref();
-  }
-
-  stop(): void {
-    if (this.timer) clearInterval(this.timer);
   }
 
   /** 安排一轮缺口补齐（同一个 QQ 号同时只跑一轮）。 */
