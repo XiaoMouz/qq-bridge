@@ -28,7 +28,7 @@ final class AppModel {
   let phoneNotifications = PhoneNotifications()
   /// 点了「手机通知已关闭」推送、界面还没登录好：登录好后再打开。
   @ObservationIgnored private var resumePhoneNotificationsPending = false
-  /// QQ 是否在线（插件连着服务端）：nil = 还不知道（比如服务器本身连不上）。
+  /// QQ 是否实际在线（服务端同时检查插件连接和 QQ 登录状态）：nil = 还不知道（比如服务器本身连不上）。
   private(set) var qqOnline: Bool?
   /// 登录着的 QQ（昵称、号码、在线状态）：每次查状态时更新，并存在本机，设置页打开时直接显示。
   private(set) var qqAccount: Qqbridge_V1_QqStatus? = AppModel.cachedQqAccount()

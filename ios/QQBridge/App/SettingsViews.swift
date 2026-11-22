@@ -83,10 +83,13 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 4) {
           Text(qq.nickname.isEmpty ? String(qq.uin) : qq.nickname).font(.title3.bold())
           Text("QQ \(String(qq.uin))").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary).textSelection(.enabled)
-          Label(qq.connected ? "在线" : "已掉线", systemImage: "circle.fill")
+          Label(QqHealthText.short(qq), systemImage: "circle.fill")
             .font(.caption)
-            .foregroundStyle(qq.connected ? .green : .orange)
+            .foregroundStyle(qq.connected && qq.health != .suspect ? .green : .orange)
             .labelStyle(StatusDotLabelStyle())
+          if !qq.healthReason.isEmpty {
+            Text(qq.healthReason).font(.caption2).foregroundStyle(.secondary)
+          }
         }
         Spacer()
       }
@@ -664,6 +667,8 @@ struct AboutView: View {
   @Environment(AppModel.self) private var model
   @State private var status: Qqbridge_V1_GetStatusResponse?
   @State private var error: String?
+  @State private var archiveBusy = false
+  @State private var showQqLogin = false
 
   var body: some View {
     Form {
@@ -694,7 +699,10 @@ struct AboutView: View {
       }
       if let qq = status?.qq.first {
         Section("QQ 连接") {
-          LabeledContent("状态", value: qq.connected ? "在线" : "已掉线")
+          LabeledContent("状态", value: QqHealthText.short(qq))
+          if !qq.healthReason.isEmpty {
+            Text(qq.healthReason).font(.footnote).foregroundStyle(.secondary)
+          }
           if qq.connectedAt > 0 { LabeledContent("上线时间", value: Self.dateTime(qq.connectedAt)) }
           if qq.lastEventAt > 0 { LabeledContent("最近收到消息", value: Self.relative(qq.lastEventAt)) }
           if !qq.pluginVersion.isEmpty { LabeledContent("插件版本", value: qq.pluginVersion) }
@@ -705,8 +713,8 @@ struct AboutView: View {
           LabeledContent("待入库事件", value: s.inbox.failed > 0 ? "\(s.inbox.pending)（失败 \(s.inbox.failed)）" : "\(s.inbox.pending)")
           LabeledContent("媒体下载队列", value: "\(s.media.pending)" + (s.media.failed > 0 ? "（失败 \(s.media.failed)）" : ""))
           LabeledContent("待发送", value: s.outbox.failed > 0 ? "\(s.outbox.pending)（失败 \(s.outbox.failed)）" : "\(s.outbox.pending)")
-          LabeledContent("存档缺口", value: s.archive.missingSeqs > 0 ? "\(s.archive.chatsWithHoles) 个会话 · \(s.archive.missingSeqs) 条" : "无")
         }
+        archiveSection(s.archive)
       } else if let error {
         Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) }
       }
@@ -715,6 +723,75 @@ struct AboutView: View {
     .navigationBarTitleDisplayMode(.inline)
     .task { await load() }
     .platformRefreshable { await load() }
+    // 正在对账 / 补缺口时每 5 秒刷新一次，补完按钮恢复、缺口数更新；不在补就不问。
+    .task(id: status?.archive.filling == true) {
+      guard status?.archive.filling == true else { return }
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .seconds(5))
+        if Task.isCancelled { return }
+        await load()
+      }
+    }
+    .sheet(isPresented: $showQqLogin, onDismiss: { Task { await load() } }) { QqLoginSheet(session: session) }
+  }
+
+  /// 存档：缺口、服务端给的建议，和能直接点的操作（立即补齐、重新核对、掉线时扫码登录）。
+  @ViewBuilder private func archiveSection(_ a: Qqbridge_V1_ArchiveSummary) -> some View {
+    Section {
+      LabeledContent("缺口") {
+        HStack(spacing: 6) {
+          if a.filling { ProgressView().controlSize(.small) }
+          Text(a.missingSeqs > 0 ? "\(a.chatsWithHoles) 个会话 · \(a.missingSeqs) 条" : "无")
+        }
+      }
+      if a.advice == .relogin {
+        Button("扫码登录 QQ", systemImage: "qrcode.viewfinder") {
+          if let open = PlatformQqLogin.open { open() } else { showQqLogin = true }
+        }
+      }
+      Button("立即补齐", systemImage: "arrow.triangle.2.circlepath") {
+        Task { await archiveAction(done: "已开始补齐") { try await fillNow() } }
+      }
+      .disabled(archiveBusy || a.filling || a.advice == .relogin)
+      if a.advice == .recheck && a.recheckSince > 0 {
+        Button("重新核对 \(Self.dateTime(a.recheckSince)) 之后", systemImage: "checkmark.arrow.trianglehead.counterclockwise") {
+          Task { await archiveAction(done: nil) { try await recheck(since: a.recheckSince) } }
+        }
+        .disabled(archiveBusy || a.filling)
+      }
+      Button("重新核对最近 24 小时", systemImage: "checkmark.arrow.trianglehead.counterclockwise") {
+        Task { await archiveAction(done: nil) { try await recheck(since: 0) } }
+      }
+      .disabled(archiveBusy || a.filling || a.advice == .relogin)
+    } header: {
+      Text("存档")
+    } footer: {
+      Text(a.adviceText.isEmpty ? "服务端每 10 分钟自动对账、补缺口。「重新核对」会把这段时间里当时没拉到的消息重新向 QQ 要一遍。" : a.adviceText)
+    }
+  }
+
+  private func archiveAction(done: String?, _ run: () async throws -> String?) async {
+    archiveBusy = true
+    defer { archiveBusy = false }
+    do {
+      let text = try await run() ?? done
+      if let text { model.showToast(AppToast(text: text)) }
+    } catch {
+      model.showToast(AppToast(text: LoadState.describe(error)))
+    }
+    await load()
+  }
+
+  private func fillNow() async throws -> String? {
+    _ = try await session.api.admin.fillHolesNow(request: .init(), headers: session.api.headers).get()
+    return nil
+  }
+
+  private func recheck(since: Int64) async throws -> String? {
+    var req = Qqbridge_V1_RecheckArchiveRequest()
+    req.since = since
+    let res = try await session.api.admin.recheckArchive(request: req, headers: session.api.headers).get()
+    return res.chats > 0 ? "已重新核对 \(res.chats) 个会话，正在补齐" : "没有需要重新核对的，已开始对账"
   }
 
   private var connectionText: String {
@@ -799,6 +876,19 @@ struct ServerOtherView: View {
     case "avatar": "好友、群和群友的头像。"
     case "derived": "改用 QQ 自带缩略图之前，服务端为每张图片自己生成的缩略图（约 320px）和预览图（约 1280px），现在只有更早的消息还在用；另有语音转成的 AAC（QQ 的语音是 silk 格式，iPhone 放不了，这部分仍在用）。"
     default: "没有挂在任何消息上的内容（例如上传了但没发出去的）。"
+    }
+  }
+}
+
+/// QQ 在线状态的显示文字（服务端的 health 优先；旧服务端没有这个字段时退回 connected）。
+enum QqHealthText {
+  static func short(_ qq: Qqbridge_V1_QqStatus) -> String {
+    switch qq.health {
+    case .online: "在线"
+    case .suspect: "可能已掉线"
+    case .offline: "已掉线"
+    case .disconnected: "插件未连接"
+    default: qq.connected ? "在线" : "已掉线"
     }
   }
 }
