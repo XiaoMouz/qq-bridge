@@ -36,6 +36,8 @@ public actor SyncEngine {
     public var prefetchChats: Int = 30
     public var gapWait: Duration = .milliseconds(500)
     public var maxBackoff: TimeInterval = 30
+    /// 服务端正常结束流后、重连之前等多久：代理一直立刻断流时不至于 getState / 差量 / 预取 / 订阅地空转。
+    public var reconnectDelay: Duration = .seconds(1)
     public init() {}
   }
 
@@ -102,9 +104,13 @@ public actor SyncEngine {
         emit(.connection(.online))
         backoff = 1
         try await consume(api.subscribe(pts: try store.pts()))
-        // 服务端正常结束了流（例如重启）：立即重连。
+        // 服务端正常结束了流（例如重启）：稍等一下再重连。
+        try await Task.sleep(for: options.reconnectDelay)
       } catch is CancellationError {
         return
+      } catch is ResyncNeeded {
+        // 服务端要求重新同步（本地已清空）：马上从头追，不算掉线，不闪断线横幅、不退避。
+        continue
       } catch let error as APIError where error.isUnauthenticated {
         // 停止后迟到的鉴权错误属于旧连接，不能让已恢复的新连接退出登录。
         guard !Task.isCancelled else { return }
