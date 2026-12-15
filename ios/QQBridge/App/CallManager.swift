@@ -138,7 +138,9 @@ final class CallManager {
       }
       // 冷启动时 CallKit 已报来电，首次同步重置旧状态不能丢掉系统归属。
       let reportedId = callKitCallId == new.id ? new.id : nil
-      reset()
+      // CallKit 报过的这通：接听动作已经把音频交给 CallKit（关掉 LiveKit 的自动配置和引擎），这里不能再恢复，
+      // 否则锁屏接听、首次取状态慢时会在接听过程中抢回音频会话，接通后没有声音。
+      reset(restoreAudio: reportedId == nil)
       callKitCallId = reportedId
     }
     if call?.id != new.id { configureNotificationPolicy(new) }
@@ -328,7 +330,7 @@ final class CallManager {
     }
   }
 
-  private func reset() {
+  private func reset(restoreAudio: Bool = true) {
     muteOperation = nil
     stopRinging()
     meter?.cancel()
@@ -342,8 +344,10 @@ final class CallManager {
     callKitCallId = nil
     answeringViaCallKit = false
     // CallKit 接的通话关掉了 LiveKit 的自动音频配置，结束后恢复（App 里接的通话靠它）。
-    AudioManager.shared.audioSession.isAutomaticConfigurationEnabled = true
-    try? AudioManager.shared.setEngineAvailability(.default)
+    if restoreAudio {
+      AudioManager.shared.audioSession.isAutomaticConfigurationEnabled = true
+      try? AudioManager.shared.setEngineAvailability(.default)
+    }
     dismissTask?.cancel()
     call = nil
     joining = false
