@@ -509,6 +509,14 @@ struct MentionTarget: Equatable {
       return nil
     }
   }
+
+  /// 把新找到的并进已有的：同一条消息只算一次（服务端查到的和本地新到的可能是同一条），最新的在最前。
+  static func merge(_ existing: [MentionTarget], _ found: [MentionTarget]) -> [MentionTarget] {
+    var known = Set(existing.map(\.seq))
+    var out = existing
+    for m in found where known.insert(m.seq).inserted { out.append(m) }
+    return out.sorted { $0.seq > $1.seq }
+  }
 }
 
 /// 聊天页的内存缓存：人名、头像、列表里的消息。单元格渲染时用它，不在主线程上查数据库。

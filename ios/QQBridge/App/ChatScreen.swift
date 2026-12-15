@@ -999,8 +999,7 @@ struct ChatScreen: View {
     guard let res = try? await session.api.messages.listUnreadMentions(request: req, headers: session.api.headers).get() else { return }
     let found = res.mentions.compactMap { MentionTarget(seq: $0.seq, flags: $0.flags, includeAll: includeAll) }
     // 和打开后新来的合在一起，最新的在最前。
-    let known = Set(mentions.map(\.seq))
-    mentions = (mentions + found.filter { !known.contains($0.seq) }).sorted { $0.seq > $1.seq }
+    mentions = MentionTarget.merge(mentions, found)
   }
 
   /// 新到的消息：不在底部时，里面的 @我 / 回复我 / @全体成员 加进"有人@我"（最新的在最前）。
@@ -1018,7 +1017,7 @@ struct ChatScreen: View {
         guard case .message(let m) = item, m.seq > newestSeen, m.senderID != selfUin, m.state != .recalled else { return nil }
         return MentionTarget(seq: m.seq, flags: m.flags, includeAll: includeAll)
       }
-      mentions = (fresh + mentions).sorted { $0.seq > $1.seq }
+      mentions = MentionTarget.merge(mentions, fresh)
     } else {
       bottomMark = last
     }
