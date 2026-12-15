@@ -115,10 +115,10 @@ final class PhoneNotifications {
 
   /// 收掉「手机通知已关闭」那条推送（server notifier.notifyPhoneNotificationsOff，带 phoneNotifications = "off"）。
   nonisolated static func removeOffNotice() {
-    let center = UNUserNotificationCenter.current()
-    center.getDeliveredNotifications { list in
+    // 回调是 @Sendable 的，UNUserNotificationCenter 不是 Sendable：回调里再取一次（同一个单例），不捕获外面的。
+    UNUserNotificationCenter.current().getDeliveredNotifications { list in
       let ids = list.filter { ($0.request.content.userInfo["phoneNotifications"] as? String) == "off" }.map(\.request.identifier)
-      if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+      if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
     }
   }
 

@@ -71,7 +71,7 @@ final class CallManager {
       call = res.call
       answeredHere = true
       #if targetEnvironment(simulator)
-        try? AudioManager.shared.setVoiceProcessingEnabled(false)
+        try? AudioManager.shared.setPlatformVoiceProcessingAllowed(false)
       #endif
       let room = Room()
       self.room = room
@@ -199,7 +199,7 @@ final class CallManager {
       self.call = res.call
       #if targetEnvironment(simulator)
         // 模拟器上系统的语音处理（回声消除）起不来，开麦克风会报 -4010：关掉（真机保留回声消除）。
-        try? AudioManager.shared.setVoiceProcessingEnabled(false)
+        try? AudioManager.shared.setPlatformVoiceProcessingAllowed(false)
       #endif
       // CallKit 接的：音频会话由 CallKit 管（见 CallKitBridge），这里不用开后台连接以外的东西。
       // 后台时 App 不连 Subscribe：接通后连上，对方挂断时才收得到。

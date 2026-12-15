@@ -42,13 +42,13 @@ final class AiVoicePreview {
     player = current; previewing = voice.id
     let request = generation
     observers = [
-      NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+      NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
         Task { @MainActor in self?.finish(request: request, failure: nil) }
       },
-      NotificationCenter.default.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: .main) { [weak self] _ in
+      NotificationCenter.default.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: item, queue: .main) { [weak self] _ in
         Task { @MainActor in self?.finish(request: request, failure: "试听中断，请重试") }
       },
-      NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+      NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
         Task { @MainActor in self?.finish(request: request, failure: "试听播放失败，请重试") }
       }
     ]

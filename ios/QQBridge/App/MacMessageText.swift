@@ -17,7 +17,7 @@ struct MacMessageText: UIViewRepresentable {
   var reserve: String?
 
   static let mentionScheme = "qqbridge-mention"
-  private static var font: UIFont { UIFont.preferredFont(forTextStyle: .body) }
+  nonisolated private static var font: UIFont { UIFont.preferredFont(forTextStyle: .body) }
 
   func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -108,7 +108,8 @@ struct MacMessageText: UIViewRepresentable {
   }
 
   /// SwiftUI 的末行基线：时间按它对齐（UIKit 视图默认没有，会落到底边）。
-  static var lastBaselineFromBottom: CGFloat { -font.descender }
+  /// 对齐回调是 Sendable 闭包，所以 nonisolated（只读系统字体，不碰界面状态）。
+  nonisolated static var lastBaselineFromBottom: CGFloat { -font.descender }
 
   @MainActor
   final class Coordinator: NSObject, UITextViewDelegate {

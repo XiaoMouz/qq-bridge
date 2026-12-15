@@ -102,7 +102,7 @@ struct SearchView: View {
                     Spacer()
                     Text(Format.listTime(m.time)).font(.caption).foregroundStyle(.secondary)
                   }
-                  (Text(pager.senderName(m) + "：").foregroundStyle(.primary) + Text(Format.preview(m)).foregroundStyle(.secondary))
+                  Text("\(Text(pager.senderName(m) + "：").foregroundStyle(.primary))\(Text(Format.preview(m)).foregroundStyle(.secondary))")
                     .font(.subheadline).lineLimit(3)
                 }
               }

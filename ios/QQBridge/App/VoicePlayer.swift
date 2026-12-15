@@ -155,8 +155,8 @@ final class VoicePlayer {
 
   private func observe(item: AVPlayerItem, player: AVPlayer, request: UUID, sha: String) {
     let events: [(Notification.Name, String?)] = [
-      (.AVPlayerItemDidPlayToEndTime, nil),
-      (.AVPlayerItemFailedToPlayToEndTime, "语音播放失败，请重试")
+      (AVPlayerItem.didPlayToEndTimeNotification, nil),
+      (AVPlayerItem.failedToPlayToEndTimeNotification, "语音播放失败，请重试")
     ]
     observers = events.map { name, reason in
       NotificationCenter.default.addObserver(forName: name, object: item, queue: .main) { [weak self] _ in

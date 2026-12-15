@@ -455,7 +455,7 @@ struct DialogRow: View {
     // 名字太长（有的群名片几十个字）时截短，免得把内容挤没了。
     if lines == 2, let sender {
       let short = sender.count > 10 ? String(sender.prefix(10)) + "…" : sender
-      return Text("\(short)：").foregroundStyle(.primary.opacity(0.75)) + content
+      return Text("\(Text("\(short)：").foregroundStyle(.primary.opacity(0.75)))\(content)")
     }
     return content
   }
@@ -465,13 +465,13 @@ struct DialogRow: View {
     if typing {
       Text("正在输入…").foregroundStyle(.tint)
     } else if !d.draft.segments.isEmpty {
-      Text("[草稿] ").foregroundStyle(.red) + Text(d.draft.segments.map(\.text).joined())
+      Text("\(Text("[草稿] ").foregroundStyle(.red))\(Text(d.draft.segments.map(\.text).joined()))")
     } else if d.unreadMentions > 0 {
-      Text("[有人@我] ").foregroundStyle(.red) + body2
+      Text("\(Text("[有人@我] ").foregroundStyle(.red))\(body2)")
     } else if d.unreadReplies > 0 {
-      Text("[有人回复我] ").foregroundStyle(.green) + body2
+      Text("\(Text("[有人回复我] ").foregroundStyle(.green))\(body2)")
     } else if d.unreadMentionAll > 0, d.mentionAllNotify {
-      Text("[@全体成员] ").foregroundStyle(.orange) + body2
+      Text("\(Text("[@全体成员] ").foregroundStyle(.orange))\(body2)")
     } else {
       body2
     }

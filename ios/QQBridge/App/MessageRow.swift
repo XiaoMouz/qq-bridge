@@ -138,8 +138,8 @@ struct MessageRow: View {
     }
   }
 
-  /// 行内坐标系的名字（气泡位置用）。
-  static let space = "messageRow"
+  /// 行内坐标系的名字（气泡位置用）。几何回调是 Sendable 闭包，不归主线程，所以 nonisolated。
+  nonisolated static let space = "messageRow"
 
   /// 和上一条隔了 5 分钟以上才显示时间。
   private var showsTime: Bool {
@@ -1814,7 +1814,7 @@ struct MentionText: View {
 
   @ViewBuilder private var swiftUIText: some View {
     let composed = Inline.compose(runs, outgoing: outgoing)
-    let text = (reserve.map { composed + Text("\u{2002}\u{2002}\($0)").font(.caption2.monospacedDigit()).foregroundStyle(.clear) } ?? composed)
+    let text = (reserve.map { Text("\(composed)\(Text("\u{2002}\u{2002}\($0)").font(.caption2.monospacedDigit()).foregroundStyle(.clear))") } ?? composed)
       .tint(outgoing ? .white : .accentColor)
       .textSelection(.enabled)
       // 链接用系统打开；号码（5 位以上）交给聊天页：查 QQ 用户、拨打、复制。
@@ -1825,7 +1825,10 @@ struct MentionText: View {
       })
     if runs.contains(where: { if case .mention = $0 { true } else { false } }) {
       text
-        .textRenderer(MentionLocator(metrics: .current) { hits in if hits != badges { DispatchQueue.main.async { badges = hits } } })
+        .textRenderer(MentionLocator(metrics: .current) { hits in
+          // 画的时候不一定在主线程：先回到主线程再读、写 badges。
+          DispatchQueue.main.async { if hits != badges { badges = hits } }
+        })
         .overlay(alignment: .topLeading) {
           ForEach(badges) { hit in
             #if targetEnvironment(macCatalyst)

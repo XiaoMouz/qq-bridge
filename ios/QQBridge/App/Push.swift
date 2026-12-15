@@ -70,8 +70,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
   /// 收掉已读范围内的系统通知（判断见 NotificationReadPolicy）。
   nonisolated static func clearReadNotifications(_ readThrough: [Int64: Int64], then done: (@Sendable () -> Void)? = nil) {
-    let center = UNUserNotificationCenter.current()
-    center.getDeliveredNotifications { list in
+    // 回调是 @Sendable 的，UNUserNotificationCenter 不是 Sendable：回调里再取一次（同一个单例），不捕获外面的。
+    UNUserNotificationCenter.current().getDeliveredNotifications { list in
       let ids = list.compactMap { n -> String? in
         let info = n.request.content.userInfo
         guard NotificationReadPolicy.isRead(
@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         ) else { return nil }
         return n.request.identifier
       }
-      if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+      if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
       pushLog.info("cleared \(ids.count) of \(list.count) delivered notifications")
       done?()
     }
