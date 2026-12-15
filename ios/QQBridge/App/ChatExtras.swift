@@ -465,6 +465,8 @@ struct SharedMediaView: View {
       // 先登记再请求；服务端还在下载就等它推「下好了」。
       let watch = MediaReady.shared.watch(chatId: chatId, seq: seq, ord: f.media.ord, thumb: false)
       for _ in 0..<6 {
+        // 页面关了（任务取消）就不再问，等待也会立即结束。
+        if Task.isCancelled { return }
         if let m = try? await session.api.media.requestMedia(request: req, headers: session.api.headers).get().media.first {
           if m.state == .stored, !m.sha256.isEmpty { sha = m.sha256; break }
           if m.state == .expired || m.state == .failed || m.state == .skipped { break }

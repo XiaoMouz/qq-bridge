@@ -90,6 +90,7 @@ struct ImageViewer: View {
       guard let i = items.firstIndex(where: { $0.id == id }) else { return }
       for j in max(0, i - 1)...min(items.count - 1, i + 1) { _ = page(for: items[j]).start() }
     }
+    .onDisappear { pageCache.stopAll() }
     #if !targetEnvironment(macCatalyst)
     .platformFullScreenCover(item: Binding(get: { editing.map(IdentifiedURL.init) }, set: { editing = $0?.url })) { item in
       MarkupEditor(url: item.url) { result in
@@ -898,6 +899,8 @@ enum PhotoSaver {
 @MainActor
 final class ImagePageCache {
   var pages: [String: ImagePage] = [:]
+
+  func stopAll() { for page in pages.values { page.stop() } }
 }
 
 @MainActor
@@ -910,6 +913,8 @@ final class ImagePage {
   var original: (sha256: String, file: URL)?
   var originalFailed = false
   private var started = false
+  /// 加载原图的任务：查看器关掉时取消，不再向服务端要图、等「下好了」。
+  @ObservationIgnored private var loadTask: Task<Void, Never>?
 
   init(target: MediaTarget, session: Session, chatId: Int64) {
     self.target = target
@@ -921,8 +926,15 @@ final class ImagePage {
   func start() -> ImagePage {
     guard !started else { return self }
     started = true
-    Task { await load() }
+    loadTask = Task { await load() }
     return self
+  }
+
+  func stop() {
+    loadTask?.cancel()
+    loadTask = nil
+    // 还没加载完的，下次出现时可以重新开始。
+    if original == nil, !originalFailed { started = false }
   }
 
   private func load() async {
@@ -951,16 +963,16 @@ final class ImagePage {
         if let file = try? await session.media.file(for: sha, chatId: chatId) {
           found = (sha, file)
         } else if attempt >= 2 {
-          originalFailed = true
+          fail()
           return
         }
       case .gone:
-        originalFailed = true
+        fail()
         return
       case .waiting:
         if let event = await watch?.next() {
           if event.state != "stored" {
-            originalFailed = true
+            fail()
             return
           }
           if let file = try? await session.media.file(for: event.sha256, chatId: chatId) { found = (event.sha256, file) }
@@ -969,11 +981,17 @@ final class ImagePage {
       if found != nil { break }
     }
     guard let (sha, file) = found else {
-      originalFailed = true
+      fail()
       return
     }
-    if let full = await Self.decode(file) { image = full }
+    if let full = await Self.decode(file), !Task.isCancelled { image = full }
+    guard !Task.isCancelled else { return }
     original = (sha, file)
+  }
+
+  /// 被 stop() 取消的那一轮不算拿不到：下次出现时重新加载。
+  private func fail() {
+    if !Task.isCancelled { originalFailed = true }
   }
 
   enum OriginalState {

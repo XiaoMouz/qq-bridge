@@ -32,8 +32,9 @@ final class MediaReady {
     }
 
     /// 等下一个符合的事件；超时（连接断了、服务端没推）返回 nil，调用方再问一次服务端兜底。
+    /// 等的任务被取消（页面关了）时立即返回 nil，并且整个登记作废，不再白等几分钟。
     func next(timeout: Duration = .seconds(120)) async -> Qqbridge_V1_MediaReadyUpdate? {
-      guard !cancelled else { return nil }
+      guard !cancelled, !Task.isCancelled else { return nil }
       if !buffer.isEmpty { return buffer.removeFirst() }
       let timer = Task { [weak self] in
         try? await Task.sleep(for: timeout)
@@ -42,7 +43,11 @@ final class MediaReady {
         w.resume(returning: nil)
       }
       defer { timer.cancel() }
-      return await withCheckedContinuation { waiting = $0 }
+      return await withTaskCancellationHandler {
+        await withCheckedContinuation { waiting = $0 }
+      } onCancel: {
+        Task { @MainActor in self.cancel() }
+      }
     }
 
     /// 页面退出时立即释放等待者；没有调用 cancel 的现有订阅保持原行为。

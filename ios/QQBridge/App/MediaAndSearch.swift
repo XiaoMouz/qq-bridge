@@ -760,6 +760,7 @@ struct ForwardFileView: View {
         !e.thumb && e.chatID == chatId && e.seq == seq && e.forwardPath == key && Int(e.node) == node && e.ord == ord
       }
       for _ in 0..<6 {
+        if Task.isCancelled { return }
         if let m = try? await session.api.media.requestMedia(request: req, headers: session.api.headers).get().media.first {
           latest = m
           if m.state == .stored, !m.sha256.isEmpty { sha = m.sha256; break }
