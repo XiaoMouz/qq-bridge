@@ -84,6 +84,8 @@ final class MacAppDelegate: UIResponder, UIApplicationDelegate {
       DispatchQueue.main.async { completionHandler(.newData) }
     }
   }
+  /// 「设置…」菜单项（⌘,），见 MacMenuBuilder。
+  @objc func openSettings(_ sender: UICommand) { MacSettingsWindow.open() }
   override func buildMenu(with builder: any UIMenuBuilder) {
     super.buildMenu(with: builder)
     guard builder.system == .main else { return }

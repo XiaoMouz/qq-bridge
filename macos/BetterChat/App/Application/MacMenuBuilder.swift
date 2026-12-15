@@ -50,7 +50,8 @@ struct MacMenuBuilder {
     }), atEndOfMenu: .window)
     #endif
     builder.insertSibling(UIMenu(title: "", identifier: .init("com.xiaomouz.betterchat.mac.settings"), options: .displayInline, children: [
-      UIAction(title: "设置…") { _ in MacSettingsWindow.open() },
+      // 快捷键挂在菜单上、由应用委托响应（在响应链末尾）：媒体、快速回复、设置窗口里，或主窗口关着时也能用 ⌘,。
+      UIKeyCommand(title: "设置…", action: #selector(MacAppDelegate.openSettings(_:)), input: ",", modifierFlags: .command),
     ]), afterMenu: .about)
     // 自动更新（Sparkle）：只在配了更新源的发布构建里出现。
     if MacUpdater.isAvailable {
@@ -80,13 +81,11 @@ final class MacWindow: UIWindow {
       UIKeyCommand(title: "联系人", action: #selector(showContacts(_:)), input: "2", modifierFlags: .command),
       UIKeyCommand(title: "显示/隐藏侧栏", action: #selector(toggleWorkspaceSidebar(_:)), input: "s", modifierFlags: [.control, .command]),
       UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(returnToMessages(_:))),
-      UIKeyCommand(title: "设置…", action: #selector(openSettings(_:)), input: ",", modifierFlags: .command, discoverabilityTitle: "设置…"),
     ]
   }
   @objc func searchSidebar(_ sender: UICommand) { router.workspace?.focusSidebarSearch() }
   @objc func showContacts(_ sender: UICommand) { router.workspace?.showContacts() }
   @objc func toggleWorkspaceSidebar(_ sender: UICommand) { router.workspace?.toggleSidebar() }
-  @objc func openSettings(_ sender: UICommand) { MacSettingsWindow.open() }
   @objc func openNextUnread(_ sender: UICommand) { router.workspace?.nextUnread() }
   @objc func showMessages(_ sender: UICommand) { router.workspace?.showMessages() }
   @objc func returnToMessages(_ sender: UICommand) { router.workspace?.cancelSidebarNavigation() }
@@ -96,7 +95,6 @@ final class MacWindow: UIWindow {
     if action == #selector(returnToMessages) {
       return router.isAvailable && router.workspace?.canReturnToMessages == true
     }
-    if action == #selector(openSettings) { return true }
     if [#selector(searchSidebar), #selector(openNextUnread), #selector(toggleChatInfo), #selector(showMessages), #selector(showContacts), #selector(toggleWorkspaceSidebar)].contains(action) {
       return router.isAvailable
     }
