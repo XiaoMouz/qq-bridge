@@ -82,6 +82,8 @@ public struct URLSessionDownloader: MediaDownloader {
           if last.withLock({ old in defer { old = percent }; return old != percent }) { progress(Double(percent) / 100) }
         }
         running.withLock { $0 = (task, observation) }
+        // 赶在登记之前就被取消的，onCancel 当时什么也取消不了：这里补上（取消后 completion 会带着 cancelled 错误回来）。
+        if Task.isCancelled { task.cancel() }
         task.resume()
       }
     } onCancel: {
