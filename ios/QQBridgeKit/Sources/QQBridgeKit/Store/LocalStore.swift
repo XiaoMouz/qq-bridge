@@ -114,6 +114,10 @@ public final class LocalStore: Sendable {
         t.add(column: "localAttempt", .boolean).notNull().defaults(to: false)
       }
     }
+    m.registerMigration("v4-outboxChatIndex") { db in
+      // 聊天页每次刷新都按会话查发件箱；没有索引时随发件箱变大全表扫描。
+      try db.create(index: "outbox_chat", on: "outbox", columns: ["chatId", "createdAt"])
+    }
     return m
   }
 }
@@ -588,7 +592,26 @@ extension LocalStore {
         }
         state.loadedRanges = ranges.sorted { $0.lo < $1.lo }.reduce(into: []) { Self.mergeInto(&$0, $1) }
         try Self.save(chatId, state, db)
+        // 灰条、戳一戳等事件跟着消息走：比留下的最早一条（floor）还早的删掉；pin 那段的时间范围内的留着。
+        guard let floorTime = try Int64.fetchOne(db, sql: "select time from message where chatId = ? and seq = ?", arguments: [chatId, floor])
+        else { continue }
+        let pinnedSpan = try pinned.flatMap { p in
+          try Row.fetchOne(db, sql: "select min(time) as lo, max(time) as hi from message where chatId = ? and seq between ? and ?",
+                           arguments: [chatId, p.lo, p.hi])
+        }.flatMap { row -> (Int64, Int64)? in
+          guard let lo = row["lo"] as Int64?, let hi = row["hi"] as Int64? else { return nil }
+          return (lo, hi)
+        }
+        if let pinnedSpan {
+          try db.execute(sql: "delete from chatEvent where chatId = ? and time < ? and not (time between ? and ?)",
+                         arguments: [chatId, floorTime, pinnedSpan.0, pinnedSpan.1])
+        } else {
+          try db.execute(sql: "delete from chatEvent where chatId = ? and time < ?", arguments: [chatId, floorTime])
+        }
       }
+      // 已发出的发件箱条目：聊天页只用最近一小时的（和消息配对），服务端也不会发它们的墓碑；超过保留期的删掉。
+      try db.execute(sql: "delete from outbox where state = ? and createdAt < ?",
+                     arguments: [Qqbridge_V1_OutboxState.sent.rawValue, cutoff])
       return deleted
     }
   }
