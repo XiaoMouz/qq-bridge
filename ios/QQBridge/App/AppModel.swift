@@ -205,10 +205,16 @@ final class AppModel {
     phase = .loggedOut
   }
 
+  /// 前后台切换的上一个任务：新的等它做完再做。
+  /// 快速地失去焦点又回来（控制中心、系统弹窗）时两个任务在 SyncEngine 上谁先谁后不确定，stop 落在 start 后面就一直收不到新消息。
+  @ObservationIgnored private var lifecycleTask: Task<Void, Never>?
+
   /// 回到前台 / 进入后台。
   func setActive(_ active: Bool) {
     guard let session else { return }
-    Task {
+    let previous = lifecycleTask
+    lifecycleTask = Task {
+      await previous?.value
       if active {
         await session.sync.start()
         await self.calls.refresh()
