@@ -13,10 +13,6 @@ struct AiVoiceSheet: View {
     self.onSent = onSent; self.calls = calls
   }
 
-  init(model: AiVoiceViewModel, onSent: @escaping (String) -> Void) {
-    _model = State(initialValue: model); self.onSent = onSent; calls = nil
-  }
-
   private var audioBusy: Bool {
     calls?.joining == true || calls?.joined == true || calls?.isDialing == true || calls?.isRinging == true || calls?.answeredHere == true
   }

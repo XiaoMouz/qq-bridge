@@ -14,7 +14,6 @@ final class AppUpdate {
     let version: String
     let build: Int
     var notes: String?
-    var publishedAt: String?
   }
 
   private(set) var latest: Info?

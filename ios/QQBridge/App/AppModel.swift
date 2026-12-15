@@ -20,7 +20,6 @@ final class AppModel {
   private(set) var connection: ConnectionState = .connecting
   /// 正在输入：会话 id → 截止时间。
   private(set) var typing: [Int64: Date] = [:]
-  private(set) var activeCall: Qqbridge_V1_Call?
   /// 正在退出登录（清缓存可能要几秒，设置页按钮显示进度）。
   private(set) var loggingOut = false
   /// 通话界面的状态（来电、接听、挂断）。
@@ -284,7 +283,6 @@ final class AppModel {
         case .typing(let t):
           self.typing[t.chatID] = Date().addingTimeInterval(6)
         case .call(let call):
-          self.activeCall = call.phase == .ended ? nil : call
           self.calls.update(call)
         case .mediaReady(let m):
           MediaReady.shared.publish(m)

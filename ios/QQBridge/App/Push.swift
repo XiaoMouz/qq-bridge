@@ -101,7 +101,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     // 发送者头像（服务端放在推送里的 64px 小图）。
     let sender = content.userInfo["sender"] as? [String: Any]
     let avatar = (sender?["avatar"] as? String).flatMap { Data(base64Encoded: $0) }
-    let senderId = (sender?["id"] as? NSNumber)?.int64Value ?? 0
     // App 在前台：不弹系统通知；不是正在看的会话就显示 App 内横幅（点开可以快速回复）。
     Task { @MainActor in
       #if targetEnvironment(macCatalyst)
@@ -111,7 +110,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
       }
       #endif
       if let model, let chatId, chatId != model.openChatId {
-        model.showBanner(InAppBanner(chatId: chatId, title: title, body: body, avatar: avatar, senderId: senderId))
+        model.showBanner(InAppBanner(chatId: chatId, title: title, body: body, avatar: avatar))
       }
       completionHandler([])
     }
@@ -145,9 +144,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
       var sender: [String: Any] = ["id": NSNumber(value: 3889683447), "name": "鳅鳝的G7人-测试中"]
       if let face { sender["avatar"] = face.base64EncodedString() }
       content.userInfo = ["chatId": NSNumber(value: 153), "seq": NSNumber(value: 1), "sender": sender, "group": "Something"]
-      let final = CommunicationContent.make(content) ?? content
-      let request = UNNotificationRequest(identifier: UUID().uuidString, content: final, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false))
-      UNUserNotificationCenter.current().add(request)
+      // 和通知扩展走同一条路（makeAsync）。
+      nonisolated(unsafe) let pending = content
+      Task {
+        let final = await CommunicationContent.makeAsync(pending) ?? pending
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: final, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false))
+        try? await UNUserNotificationCenter.current().add(request)
+      }
     }
   #endif
 
@@ -242,7 +245,6 @@ struct InAppBanner: Identifiable, Equatable {
   let body: String
   /// 发送者头像（推送里带的小图）；没有时用会话的头像。
   var avatar: Data? = nil
-  var senderId: Int64 = 0
 }
 
 extension AppModel {
