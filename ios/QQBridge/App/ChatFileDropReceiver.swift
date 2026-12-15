@@ -13,6 +13,9 @@ final class ChatFileDropReceiver: NSObject, UICollectionViewDropDelegate {
   private var lastUpdate = Date.distantPast
   private var watchdog: Timer?
 
+  // 拖动提示还亮着时被释放（关掉聊天）：计时器不会自己停，要在这里收掉。
+  isolated deinit { watchdog?.invalidate() }
+
   func collectionView(_ collectionView: UICollectionView, canHandle session: UIDropSession) -> Bool {
     // 本 App 里开始的拖动（输入框、气泡里选中的文字被拖动）不算拖入附件。
     guard session.localDragSession == nil else { return false }
