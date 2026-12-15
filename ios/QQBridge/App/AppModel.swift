@@ -198,6 +198,8 @@ final class AppModel {
     UserDefaults.standard.removeObject(forKey: Self.qqAvatarKey)
     eventsTask?.cancel()
     statusTask?.cancel()
+    // 各会话的「查找聊天记录」拿着旧 Session（令牌已吊销）：不清的话再登录后搜索都失败，还显示旧账号的结果。
+    chatSearches.removeAll()
     await phoneNotifications.detach()
     await session.logout(tokens: tokens, clearCache: clearCache)
     phase = .loggedOut
