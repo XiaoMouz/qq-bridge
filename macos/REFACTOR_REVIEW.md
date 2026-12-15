@@ -13,7 +13,7 @@
 | 会话搜索、联系人搜索、记录定位 | OtherTabs、ChatExtras、MessageJumpHandler | 侧栏搜索、会话资料中的查找聊天记录 |
 | 文本、引用、@、回应、多选、撤回、两种转发 | ChatScreen、ChatCollectionView、MessageRow | 聊天输入区、消息菜单、多选工具栏 |
 | 附件、粘贴、拖放、照片、视频、拍摄、语音 | Attachments、ComposerField、VoiceRecorder、VoiceExtras | 输入区附件菜单、录音、系统选择器 |
-| 媒体查看、下载、表情与贴纸 | ImageViewer、MediaViews、MediaPopover、ReactionPicker | 消息媒体、表情按钮、查看器菜单 |
+| 媒体查看、下载、表情与贴纸 | ImageViewer、MediaViews、MediaPopover.swift（查看器呈现、键盘命令、视频播放器）、ReactionPicker | 消息媒体、表情按钮、查看器菜单 |
 | 好友、群、成员与资料动作 | ContactsViews、ProfileViews | 联系人标签、标题右侧资料、成员列表 |
 | 共享媒体、公告、精华、群文件、群相册 | ChatExtras、GroupContentViews、GroupFilesView | 群资料的子页面和返回路径 |
 | 偏好、存储、清理、关于、QQ 登录、退出 | SettingsViews、StorageBrowseViews、QqLoginSheet | 设置侧栏及右侧详情 |

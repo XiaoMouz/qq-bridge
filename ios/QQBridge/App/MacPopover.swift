@@ -23,8 +23,6 @@ enum MacPointer {
   }
 
   static func location(in window: UIWindow) -> CGPoint? { locations[ObjectIdentifier(window)] }
-  /// 最后一次移动所在窗口里的位置。
-  static private(set) var lastLocation: CGPoint?
 
   @MainActor final class Tracker: NSObject, UIGestureRecognizerDelegate {
     static let shared = Tracker()
@@ -35,7 +33,6 @@ enum MacPointer {
       guard let window = hover.view?.window else { return }
       let point = hover.location(in: window)
       MacPointer.locations[ObjectIdentifier(window)] = point
-      MacPointer.lastLocation = point
     }
   }
 }

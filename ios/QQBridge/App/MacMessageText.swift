@@ -38,11 +38,8 @@ struct MacMessageText: UIViewRepresentable {
 
   func updateUIView(_ view: MacMessageTextView, context: Context) {
     context.coordinator.parent = self
-    let (text, contentLength) = attributed()
-    if view.attributedText != text {
-      view.attributedText = text
-      view.contentLength = contentLength
-    }
+    let text = attributed()
+    if view.attributedText != text { view.attributedText = text }
     let tint = outgoing ? UIColor.white : UIColor.tintColor
     // 选区高亮用 tint：蓝色气泡里用白色，不然看不见。
     view.tintColor = tint
@@ -57,8 +54,8 @@ struct MacMessageText: UIViewRepresentable {
     return CGSize(width: min(width, ceil(rect.width)), height: ceil(rect.height))
   }
 
-  /// 正文 + 时间位；第二个值是正文长度（选区不能超过它）。
-  private func attributed() -> (NSAttributedString, Int) {
+  /// 正文 + 时间位。
+  private func attributed() -> NSAttributedString {
     let font = Self.font
     let color = outgoing ? UIColor.white : UIColor.label
     let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
@@ -93,14 +90,13 @@ struct MacMessageText: UIViewRepresentable {
         out.append(piece)
       }
     }
-    let contentLength = out.length
     if let reserve {
       var attrs = base
       attrs[.font] = UIFont.monospacedDigitSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption2).pointSize, weight: .regular)
       attrs[.foregroundColor] = UIColor.clear
       out.append(NSAttributedString(string: "\u{2002}\u{2002}\(reserve)", attributes: attrs))
     }
-    return (out, contentLength)
+    return out
   }
 
   private func attachment(_ image: UIImage, y: CGFloat, attrs: [NSAttributedString.Key: Any]) -> NSAttributedString {
@@ -138,9 +134,6 @@ struct MacMessageText: UIViewRepresentable {
 }
 
 final class MacMessageTextView: UITextView {
-  /// 正文长度（后面是时间位）。
-  var contentLength = 0
-
   override var canBecomeFocused: Bool { false }
 
   /// 只有左键点在链接（含 @ 徽章）上才归文字；右键和别处都穿过去交给气泡（消息菜单、点按）。

@@ -6,7 +6,6 @@ import SwiftUI
 struct MessageContext {
   let selfUin: Int64
   let isGroup: Bool
-  let qqAccountId: Int64
   let chatId: Int64
   let store: LocalStore
   let members: GroupMembers
@@ -21,8 +20,7 @@ struct MessageContext {
   /// 名字、头像、被回复消息的内存缓存：滚动时不在主线程查数据库。
   let lookup: ChatLookup
   let bubbleFrames: BubbleFrames
-  var suppliedTranscripts: VoiceTranscripts? = nil
-  @MainActor var transcripts: VoiceTranscripts { suppliedTranscripts ?? .shared }
+  @MainActor var transcripts: VoiceTranscripts { .shared }
 
   /// 显示名：我 > 群名片 / 昵称 > 联系人备注 / 昵称 > 这一页里见到的名字（发消息时的名片、事件里记下的）> 号码。
   /// 群里退群的人不在成员表：先用这个群里见到的名字（群名片），再用资料里的昵称。

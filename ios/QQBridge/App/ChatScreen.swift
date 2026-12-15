@@ -232,7 +232,6 @@ struct ChatScreen: View {
       context: MessageContext(
         selfUin: selfUin,
         isGroup: isGroup,
-        qqAccountId: dialog?.qqAccountID ?? 0,
         chatId: chatId,
         store: session.store,
         members: members,

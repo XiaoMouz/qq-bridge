@@ -62,9 +62,6 @@ final class ChatFileDropReceiver: NSObject, UICollectionViewDropDelegate {
     onDrop?(providers)
   }
 
-  /// 页面消失、回到前台等场合由外面直接收掉。
-  func reset() { setTargeted(false) }
-
   private func setTargeted(_ value: Bool) {
     guard targeted != value else { return }
     targeted = value
