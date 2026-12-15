@@ -53,10 +53,10 @@ final class MacAppDelegate: UIResponder, UIApplicationDelegate {
       (MacQuickReplyWindow.activityType, MacQuickReplyWindow.configurationName, MacQuickReplySceneDelegate.self),
       (MacMediaWindows.activityType, MacMediaWindows.configurationName, MacMediaSceneDelegate.self),
     ]
-    for (activity, name, delegate) in kinds
-    where activityTypes.contains(activity) || recorded == name || session.configuration.name == name {
-      let configuration = UISceneConfiguration(name: name, sessionRole: session.role)
-      configuration.delegateClass = delegate
+    for kind in kinds
+    where activityTypes.contains(kind.0) || recorded == kind.1 || session.configuration.name == kind.1 {
+      let configuration = UISceneConfiguration(name: kind.1, sessionRole: session.role)
+      configuration.delegateClass = kind.2
       return configuration
     }
     let configuration = UISceneConfiguration(name: "Main", sessionRole: session.role)
@@ -150,6 +150,8 @@ final class MacSceneDelegate: UIResponder, UIWindowSceneDelegate {
 }
 
 /// 在场景会话里记下窗口类型：会话的 userInfo 跟着窗口恢复，重启后据此找回对应的场景委托。
+/// UISceneSession 只能在主线程用，调用方都是场景、应用委托。
+@MainActor
 enum MacWindowKind {
   static let key = "betterchat.window"
   static func mark(_ session: UISceneSession, _ name: String) {

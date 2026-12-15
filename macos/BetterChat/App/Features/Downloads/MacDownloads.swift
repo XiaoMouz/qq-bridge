@@ -87,7 +87,8 @@ final class MacDownloads {
     let destination = try directory(targetBookmark)
     guard FileManager.default.isWritableFile(atPath: destination.path) else { throw DownloadError.directoryUnavailable }
     let filename = MacDownloadFiles.safeName(name, fallback: sha)
-    let work = Task {
+    // 下载任务本来就持有 self（记下载好的文件）；写明是强引用，进度回调里再弱引用。
+    let work = Task { [self] in
       let cached = try await session.media.cachedFile(sha)
       let source: URL
       if let cached { source = cached }
