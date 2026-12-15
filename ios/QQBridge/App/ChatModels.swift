@@ -196,7 +196,12 @@ struct MediaTarget: Identifiable, Hashable {
   var showInChat = false
   /// 能不能跳到所在消息：seq 0 = 没有消息（群文件）；负数是备份导入的替代 seq，也能定位（ChatMessageJump）。
   var canShowInChat: Bool { showInChat && chatId > 0 && seq != 0 }
-  var id: String { media.sha256.isEmpty ? "\(chatId):\(seq):\(media.ord):\(media.thumbSha256)" : media.sha256 }
+  /// 按所在位置区分：同一张图发了两次（sha256 一样）在查看器里也是两页，翻页不会跳。
+  /// 末尾带上 sha256 / 缩略图：存储页的条目不知道 ord，同一条消息里的几张图靠它区分。
+  var id: String {
+    let place = forward.map { "\($0.seq):\($0.path.map(String.init).joined(separator: ".")):\($0.node)" } ?? "\(seq)"
+    return "\(chatId):\(place):\(media.ord):\(media.sha256.isEmpty ? media.thumbSha256 : media.sha256)"
+  }
 }
 
 /// 群成员（群名片、角色、头衔）：打开群聊时加载一次（服务端有缓存，第一次才向 QQ 要整个成员列表）。
