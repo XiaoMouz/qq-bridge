@@ -28,18 +28,19 @@ final class MacAppDelegate: UIResponder, UIApplicationDelegate {
     MacUpdater.start()
     return notifications.application(application, didFinishLaunchingWithOptions: options)
   }
-  /// 退出登录时拆掉保留的工作区、关掉媒体窗口。放在应用级：主窗口 ⌘W 关掉后还能从设置窗口退出登录，
+  /// 退出登录（或换了 Session）时拆掉保留的工作区、关掉媒体窗口。放在应用级：主窗口 ⌘W 关掉后还能从设置窗口退出登录，
   /// 以前挂在主窗口的根视图上，这时不会执行，旧账号的工作区、设置页和媒体窗口都留着。
+  /// 按 Session 对象比：旧的不是 nil、并且换成了别的（nil 或新登录的）就拆，不只看是否变成 nil。
   private func observeLogout() {
-    let loggedOut = withObservationTracking { AppModel.shared.session == nil } onChange: { [weak self] in
+    let current = withObservationTracking { AppModel.shared.session.map(ObjectIdentifier.init) } onChange: { [weak self] in
       Task { @MainActor [weak self] in self?.observeLogout() }
     }
-    defer { wasLoggedIn = !loggedOut }
-    guard loggedOut, wasLoggedIn else { return }
+    defer { observedSession = current }
+    guard let previous = observedSession, previous != current else { return }
     MacMediaWindows.shared.closeAll()
     workspaces.discard()
   }
-  private var wasLoggedIn = false
+  private var observedSession: ObjectIdentifier?
 
   func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
                    options: UIScene.ConnectionOptions) -> UISceneConfiguration {
