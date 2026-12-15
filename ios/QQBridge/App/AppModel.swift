@@ -139,6 +139,15 @@ final class AppModel {
     return nil
   }
 
+  /// 存储页设的缓存上限、保留天数（键和默认值同 SettingsViews 的 @AppStorage）。
+  /// 建 Session 时就要带上：以前只在改设置时才 setLimits，启动后第一次入缓存按默认的 2 GB / 7 天清掉了用户想留的媒体。
+  static var cacheLimits: MediaCacheLimits {
+    let defaults = UserDefaults.standard
+    let cap = defaults.object(forKey: "cacheCapGB") as? Int ?? 2
+    let days = defaults.object(forKey: "cacheDays") as? Int ?? 7
+    return MediaCacheLimits(capGB: cap, days: days)
+  }
+
   /// 启动：钥匙串里有令牌就直接进去，没有就去登录页。
   func launch() {
     guard case .launching = phase else { return }
@@ -150,7 +159,8 @@ final class AppModel {
         saved.config.baseURL = url
       }
       #endif
-      guard let session = try? Session(config: saved.config, token: saved.token, container: container, recoverInterruptedSends: true) else {
+      guard let session = try? Session(config: saved.config, token: saved.token, container: container,
+                                       cacheLimits: Self.cacheLimits, recoverInterruptedSends: true) else {
         phase = .loggedOut
         return
       }
@@ -169,6 +179,7 @@ final class AppModel {
       deviceName: deviceName(),
       platform: platform,
       recoverInterruptedSends: true,
+      cacheLimits: Self.cacheLimits,
       tokens: tokens,
       container: container
     )

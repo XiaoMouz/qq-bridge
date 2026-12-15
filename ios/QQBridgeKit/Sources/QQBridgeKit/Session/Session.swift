@@ -116,12 +116,14 @@ public final class Session: Sendable {
     deviceName: String,
     platform: String = "ios",
     recoverInterruptedSends: Bool = false,
+    cacheLimits: MediaCacheLimits = MediaCacheLimits(),
     tokens: any TokenStore,
     container: URL
   ) async throws -> Session {
     let res = try await APIClient.login(config: config, username: username, password: password, deviceName: deviceName, platform: platform)
     try tokens.save(config: config, token: res.token)
-    return try Session(config: config, token: res.token, container: container, recoverInterruptedSends: recoverInterruptedSends)
+    return try Session(config: config, token: res.token, container: container, cacheLimits: cacheLimits,
+                       recoverInterruptedSends: recoverInterruptedSends)
   }
 
   /// 退出登录：停同步、删本机令牌；clearCache 时再清掉本地库和媒体缓存，否则留给下次登录同一个 QQ 号接着用。

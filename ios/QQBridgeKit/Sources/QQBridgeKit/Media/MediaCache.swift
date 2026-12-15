@@ -146,6 +146,11 @@ public struct MediaCacheLimits: Sendable, Equatable {
     self.capBytes = capBytes
     self.retentionDays = retentionDays
   }
+
+  /// 存储页的设置（GB、天；0 = 不限 / 永久）。
+  public init(capGB: Int, days: Int) {
+    self.init(capBytes: capGB == 0 ? nil : Int64(capGB) * 1024 * 1024 * 1024, retentionDays: days == 0 ? nil : days)
+  }
 }
 
 public struct MediaCacheUsage: Sendable, Equatable {
@@ -190,6 +195,8 @@ public actor MediaCache {
     self.limits = limits
     self.now = now
   }
+
+  public var currentLimits: MediaCacheLimits { limits }
 
   public func setLimits(_ limits: MediaCacheLimits) async throws {
     self.limits = limits

@@ -405,10 +405,7 @@ struct StorageView: View {
   }
 
   private func applyLimits() {
-    let limits = MediaCacheLimits(
-      capBytes: cacheCapGB == 0 ? nil : Int64(cacheCapGB) * 1024 * 1024 * 1024,
-      retentionDays: cacheDays == 0 ? nil : cacheDays
-    )
+    let limits = MediaCacheLimits(capGB: cacheCapGB, days: cacheDays)
     Task {
       try? await session.media.setLimits(limits)
       await refreshUsage()
