@@ -234,6 +234,7 @@ final class GroupMembers {
   private(set) var byId: [Int64: Qqbridge_V1_GroupMember] = [:]
   private(set) var list: [Qqbridge_V1_GroupMember] = []
   private var loaded = false
+  private var loading = false
   #endif
 
   func load(session: Session, groupId: Int64, refresh: Bool = false) async {
@@ -249,18 +250,32 @@ final class GroupMembers {
     guard resource.groupID == groupId, !Task.isCancelled else { return }
     loadPeerNames(session)
     #else
-    guard !loaded || refresh else { return }
-    loaded = true
-    var req = Qqbridge_V1_ListGroupMembersRequest()
-    req.groupID = groupId
-    req.limit = 2000
-    req.refresh = refresh
-    guard let res = try? await session.api.contacts.listGroupMembers(request: req, headers: session.api.headers).get() else { return }
-    list = res.members
-    byId = Dictionary(res.members.map { ($0.userID, $0) }, uniquingKeysWith: { a, _ in a })
-    loadPeerNames(session)
+    let ok = await load(refresh: refresh) {
+      var req = Qqbridge_V1_ListGroupMembersRequest()
+      req.groupID = groupId
+      req.limit = 2000
+      req.refresh = refresh
+      return try await session.api.contacts.listGroupMembers(request: req, headers: session.api.headers).get().members
+    }
+    if ok { loadPeerNames(session) }
     #endif
   }
+
+  #if !targetEnvironment(macCatalyst)
+  /// 成功拿到成员表才算加载过：失败（断网、超时）后下次打开、刷新还会再要。
+  /// 返回这次是否拿到了新的成员表。
+  @discardableResult
+  func load(refresh: Bool = false, fetch: @MainActor () async throws -> [Qqbridge_V1_GroupMember]) async -> Bool {
+    guard !(loaded || loading) || refresh else { return false }
+    loading = true
+    defer { loading = false }
+    guard let members = try? await fetch() else { return false }
+    loaded = true
+    list = members
+    byId = Dictionary(members.map { ($0.userID, $0) }, uniquingKeysWith: { a, _ in a })
+    return true
+  }
+  #endif
 
   /// 自己给好友起的备注、QQ 资料里的昵称（成员列表里的昵称可能是空的或旧的）：搜索成员时一起比对。
   private(set) var remarks: [Int64: String] = [:]
