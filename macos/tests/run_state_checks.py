@@ -16,7 +16,11 @@ CHECKS = {
     "DownloadSettingsCheck": ("MacDownloadPreferences.swift", "MacDownloadSettingsViewModel.swift"),
     "GroupFileSelectionCheck": ("GroupFileSelection.swift",),
     "NotificationReadCheck": ("NotificationReadPolicy.swift",),
+    "AttachmentImportCheck": ("AttachmentQueue.swift",),
+    "AttachmentQueueCheck": ("AttachmentQueue.swift",),
+    "DroppedFileCheck": ("DroppedItem.swift",),
 }
+# VoiceRecordingStartCheck 要 macabi 目标和 iOSSupport 框架路径，不在这里跑；命令见 macos/README.md「录音授权与取消回归」。
 
 
 def production_source(name: str) -> Path:

@@ -93,7 +93,7 @@ Mac 拖入照片、视频或文件后先加入附件预览，与粘贴和文件�
 文件处理检查覆盖名称清理、哈希校验、并发同名保存、目录与符号链接冲突，以及源文件缺失/目标类型错误时无残留（临时目录内测试，不操作用户下载）：
 
 ```sh
-swiftc -parse-as-library macos/BetterChat/App/Features/Downloads/MacDownloadFiles.swift macos/tests/DownloadFilesCheck.swift -o /tmp/qqbridge-download-files-check
+swiftc -parse-as-library macos/BetterChat/App/Features/Downloads/MacDownloadFiles.swift ios/QQBridge/App/SafeFileName.swift macos/tests/DownloadFilesCheck.swift -o /tmp/qqbridge-download-files-check
 /tmp/qqbridge-download-files-check
 ```
 
@@ -217,7 +217,7 @@ xcrun swiftc -swift-version 6 -parse-as-library -target arm64-apple-ios27.0-maca
 /tmp/qqbridge-recording-start-check
 ```
 
-此检查不替代真实麦克风录制、音频输出或语音发送验收。
+此检查不替代真实麦克风录制、音频输出或语音发送验收。它要 Mac Catalyst 目标和 SDK 参数，不在 `run_state_checks.py` 里，需要手动按上面的命令跑。
 
 
 拖放中转文件回归（只读写随机生成的本机测试目录，不发消息）：
