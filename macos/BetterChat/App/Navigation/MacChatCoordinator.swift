@@ -19,6 +19,8 @@ final class MacChatCoordinator {
   private var drafts: [Int64: MacChatDraft] = [:]
 
   private var observers: [any NSObjectProtocol] = []
+  // 退出登录后工作区被释放：通知观察者要一起注销，不然每次登录都留下三个。
+  isolated deinit { for observer in observers { NotificationCenter.default.removeObserver(observer) } }
 
   init(factory: any MacChatPageBuilding, store: any MacWorkspaceStore) {
     self.factory = factory
