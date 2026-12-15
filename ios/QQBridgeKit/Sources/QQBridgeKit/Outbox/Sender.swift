@@ -106,14 +106,6 @@ public final class Sender: Sendable {
   public func resend(_ entry: Qqbridge_V1_OutboxEntry) async throws -> Qqbridge_V1_OutboxEntry {
     try await submit(entry)
   }
-
-  /// 纯文本消息。
-  @discardableResult
-  public func sendText(_ text: String, chatId: Int64, replyToSeq: Int64? = nil) async throws -> Qqbridge_V1_OutboxEntry {
-    var seg = Qqbridge_V1_OutgoingSegment()
-    seg.text = text
-    return try await send(chatId: chatId, segments: [seg], replyToSeq: replyToSeq)
-  }
 }
 
 extension LocalStore {
@@ -151,24 +143,6 @@ extension LocalStore {
         guard localAttempt || entry.pts == 0 else { continue }
         entry.state = .failed
         entry.error = "上次发送未获确认，请重试"
-        try Self.upsert(outbox: entry, db)
-      }
-    }
-  }
-
-  /// 启动时：上次没等到服务端回应就退出的"发送中"条目标成失败，可以长按重发。
-  /// 服务端收下的条目带 pts（经同步而来），不受影响。
-  public func failStalePendingOutbox(olderThan seconds: Int64 = 120) throws {
-    let cutoff = Int64(Date().timeIntervalSince1970) - seconds
-    try db.write { db in
-      let stale = try Data.fetchAll(
-        db,
-        sql: "select data from outbox where state = ? and createdAt < ?",
-        arguments: [Qqbridge_V1_OutboxState.pending.rawValue, cutoff]
-      ).map { try Qqbridge_V1_OutboxEntry(serializedBytes: $0) }
-      for var entry in stale where entry.pts == 0 {
-        entry.state = .failed
-        entry.error = "没有发出去"
         try Self.upsert(outbox: entry, db)
       }
     }

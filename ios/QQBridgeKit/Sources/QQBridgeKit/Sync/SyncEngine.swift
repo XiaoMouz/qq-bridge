@@ -266,7 +266,6 @@ public actor SyncEngine {
   public func pinnedRanges() -> [Int64: SeqRange] { pinned }
 
   public func openChat(_ chatId: Int64) async throws {
-    try store.markOpened(chatId: chatId)
     try await catchUpChat(chatId)
   }
 

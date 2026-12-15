@@ -258,13 +258,6 @@ public actor MediaCache {
     return try await signedURL(sha256)
   }
 
-  /// 预先换好一批签名链接（会话列表、聊天页滚动时批量调用，省得一个个换）。
-  public func prepare(_ sha256s: [String]) async throws {
-    let missing = sha256s.filter { s in signed[s].map { $0.expiresAt.timeIntervalSince(now()) < 60 } ?? true }
-    guard !missing.isEmpty else { return }
-    for (sha, value) in try await signer.sign(Array(Set(missing)).prefix(200).map { $0 }) { signed[sha] = value }
-  }
-
   public func usage() throws -> MediaCacheUsage {
     try store.db.read { db in
       let total = try Int64.fetchOne(db, sql: "select coalesce(sum(size), 0) from mediaCache") ?? 0

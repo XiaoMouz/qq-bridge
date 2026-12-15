@@ -44,7 +44,6 @@ extension ResponseMessage {
 public final class APIClient: SyncAPI {
   public let config: ServerConfig
   let token: String
-  private let client: ProtocolClient
 
   public let auth: Qqbridge_V1_AuthServiceClient
   public let sync: Qqbridge_V1_SyncServiceClient
@@ -70,7 +69,6 @@ public final class APIClient: SyncAPI {
       )
     }
     let client = protocolClient(idleTimeout: 20)
-    self.client = client
     auth = .init(client: client)
     sync = .init(client: protocolClient(idleTimeout: 40))
     dialogs = .init(client: client)

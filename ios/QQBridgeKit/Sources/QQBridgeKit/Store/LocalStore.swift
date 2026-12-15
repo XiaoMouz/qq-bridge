@@ -59,6 +59,7 @@ public final class LocalStore: Sendable {
         t.column("chatPts", .integer).notNull()
         /// JSON：[[lo, hi], ...]，已加载的连续 seq 区间（闭区间），按 lo 升序、互不重叠。
         t.column("loadedRanges", .text).notNull()
+        /// 不再写入（以前的「上次打开」）；已有的库里有这一列，不做破坏性迁移。
         t.column("lastOpenedAt", .integer)
       }
       try db.create(table: "message") { t in
@@ -222,11 +223,8 @@ extension LocalStore {
     }
   }
 
-  /// 账号设置（服务端存、各设备共享）；没收到过 = 默认值。
-  /// 存在 kv 里，reset() 不清：清库后从 0 补差量时，服务端改过的设置会再带下来，没改过的就是默认值。
-  public func accountSettings() throws -> Qqbridge_V1_AccountSettings {
-    try db.read { db in try Self.accountSettings(db) }
-  }
+  // 账号设置（服务端存、各设备共享）；没收到过 = 默认值。界面用 observeAccountSettings。
+  // 存在 kv 里，reset() 不清：清库后从 0 补差量时，服务端改过的设置会再带下来；换账号时 resetForAnotherAccount 清掉。
 
   static let phoneNotificationsOffKey = "settings:phoneNotificationsOff"
   /// 服务端算的「有设备在线、自动停用手机通知」。
@@ -326,13 +324,6 @@ extension LocalStore {
       let from = try Int.fetchOne(db, sql: "select count(*) from message where chatId = ? and seq >= ?", arguments: [chatId, seq]) ?? 0
       let exists = try Bool.fetchOne(db, sql: "select exists(select 1 from message where chatId = ? and seq = ?)", arguments: [chatId, seq]) ?? false
       return (floor, count, from, exists)
-    }
-  }
-
-  /// 本地有的、seq 不小于 fromSeq 的消息条数（跳到某条消息时，用来算聊天页至少要显示多少条）。
-  public func messageCount(chatId: Int64, fromSeq: Int64) throws -> Int {
-    try db.read { db in
-      try Int.fetchOne(db, sql: "select count(*) from message where chatId = ? and seq >= ?", arguments: [chatId, fromSeq]) ?? 0
     }
   }
 
@@ -532,23 +523,6 @@ extension LocalStore {
     try db.read { db in
       try Data.fetchOne(db, sql: "select data from message where chatId = ? and seq = ?", arguments: [chatId, seq])
         .map { try Qqbridge_V1_Message(serializedBytes: $0) }
-    }
-  }
-
-  public func events(chatId: Int64, fromTime: Int64, toTime: Int64) throws -> [Qqbridge_V1_ChatEvent] {
-    try db.read { db in
-      try Data.fetchAll(
-        db,
-        sql: "select data from chatEvent where chatId = ? and time between ? and ? order by time, id",
-        arguments: [chatId, fromTime, toTime]
-      ).map { try Qqbridge_V1_ChatEvent(serializedBytes: $0) }
-    }
-  }
-
-  public func markOpened(chatId: Int64, at: Date = Date()) throws {
-    try db.write { db in
-      try Self.save(chatId, try Self.chatState(chatId, db), db)  // 确保有这一行
-      try db.execute(sql: "update chatState set lastOpenedAt = ? where chatId = ?", arguments: [Int64(at.timeIntervalSince1970), chatId])
     }
   }
 

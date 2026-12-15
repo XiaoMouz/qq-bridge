@@ -7,8 +7,6 @@ import QQBridgeProto
 public struct UploadedMedia: Sendable, Equatable {
   public let sha256: String
   public let size: Int64
-  /// 服务端已有，没传。
-  public let instant: Bool
 }
 
 public enum UploadError: Error, Equatable {
@@ -73,7 +71,7 @@ extension APIClient {
     let prepared = try await media.prepareUpload(request: req, headers: headers).get()
     if prepared.exists {
       progress?(1)
-      return UploadedMedia(sha256: sha, size: Int64(size), instant: true)
+      return UploadedMedia(sha256: sha, size: Int64(size))
     }
     guard let url = URL(string: prepared.uploadURL, relativeTo: config.baseURL)?.absoluteURL else { throw UploadError.badResponse }
 
@@ -111,7 +109,7 @@ extension APIClient {
         }
       }
     }
-    return UploadedMedia(sha256: sha, size: Int64(size), instant: false)
+    return UploadedMedia(sha256: sha, size: Int64(size))
   }
 
   /// 标记已读到 maxSeq（服务端会回写 QQ，并同步到其他设备）。
