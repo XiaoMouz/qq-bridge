@@ -88,17 +88,7 @@ final class CallKitBridge: NSObject {
     }
   }
 
-  /// 收到 VoIP 推送：报来电，并让 App 连上服务端、拿到这通电话的状态（App 可能是刚被推送拉起来的）。
-  private func handleIncoming(_ incoming: Incoming, completion: @escaping @Sendable () -> Void) {
-    let id = incoming.id
-    let caller = incoming.caller
-    let group = incoming.group
-    if reported[id] != nil {
-      completion()
-      return
-    }
-    let uuid = UUID(uuidString: id) ?? UUID()
-    reported[id] = uuid
+  private static func update(caller: String, group: String?) -> CXCallUpdate {
     let update = CXCallUpdate()
     update.remoteHandle = CXHandle(type: .generic, value: group ?? caller)
     update.localizedCallerName = group.map { "\($0)（\(caller) 邀请）" } ?? caller
@@ -107,7 +97,23 @@ final class CallKitBridge: NSObject {
     update.supportsGrouping = false
     update.supportsUngrouping = false
     update.supportsDTMF = false
-    provider.reportNewIncomingCall(with: uuid, update: update) { [weak self] error in
+    return update
+  }
+
+  /// 收到 VoIP 推送：报来电，并让 App 连上服务端、拿到这通电话的状态（App 可能是刚被推送拉起来的）。
+  private func handleIncoming(_ incoming: Incoming, completion: @escaping @Sendable () -> Void) {
+    let id = incoming.id
+    let caller = incoming.caller
+    let group = incoming.group
+    if let existing = reported[id] {
+      // 同一通电话的又一个 VoIP 推送（APNs 重试、服务端重发响铃）：系统要求每个 VoIP 推送都报给 CallKit，
+      // 不报会被结束进程、多次后不再送 VoIP 推送。用同一个 UUID 再报一次，callUUIDAlreadyExists 的错误无害。
+      provider.reportNewIncomingCall(with: existing, update: Self.update(caller: caller, group: group)) { _ in completion() }
+      return
+    }
+    let uuid = UUID(uuidString: id) ?? UUID()
+    reported[id] = uuid
+    provider.reportNewIncomingCall(with: uuid, update: Self.update(caller: caller, group: group)) { [weak self] error in
       let failed = error != nil
       let nsError = error as NSError?
       // 系统过滤（勿扰、屏蔽等）保持静默，只有能力故障才恢复 App 内提醒。
