@@ -13,10 +13,10 @@ struct SenderTests {
     }
   }
 
-  /// 上次没等到回应的本地条目启动时标成失败；服务端同步来的条目（带 pts）不动。
-  @Test func staleLocalPendingEntriesBecomeFailedOnStart() throws {
+  /// 上次没等到回应的本地条目启动时标成失败（不看多久以前发的）；服务端同步来的条目（带 pts）不动。失败的可以删掉。
+  @Test func interruptedLocalPendingEntriesBecomeFailedOnStart() throws {
     let store = try LocalStore.inMemory()
-    let old = Int64(Date().timeIntervalSince1970) - 600
+    let now = Int64(Date().timeIntervalSince1970)
     func entry(_ id: Int64, pts: Int64, createdAt: Int64) -> Qqbridge_V1_OutboxEntry {
       var e = Qqbridge_V1_OutboxEntry()
       e.clientRandomID = id
@@ -26,12 +26,12 @@ struct SenderTests {
       e.createdAt = createdAt
       return e
     }
-    try store.upsertLocalOutbox(entry(1, pts: 0, createdAt: old))
-    try store.upsertLocalOutbox(entry(2, pts: 9, createdAt: old))
-    try store.upsertLocalOutbox(entry(3, pts: 0, createdAt: Int64(Date().timeIntervalSince1970)))
-    try store.failStalePendingOutbox()
+    try store.upsertLocalOutbox(entry(1, pts: 0, createdAt: now - 600))
+    try store.upsertLocalOutbox(entry(2, pts: 9, createdAt: now - 600))
+    try store.upsertLocalOutbox(entry(3, pts: 0, createdAt: now))
+    try store.recoverInterruptedOutbox()
     let states = Dictionary(uniqueKeysWithValues: try store.outbox(chatId: 1).map { ($0.clientRandomID, $0.state) })
-    #expect(states == [1: .failed, 2: .pending, 3: .pending])
+    #expect(states == [1: .failed, 2: .pending, 3: .failed])
     try store.deleteLocalOutbox(clientRandomId: 1)
     #expect(try store.outbox(chatId: 1).count == 2)
   }
