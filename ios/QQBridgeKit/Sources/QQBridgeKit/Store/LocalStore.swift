@@ -160,12 +160,37 @@ extension LocalStore {
   }
 
   /// 清空全部缓存（服务端要求重新同步、换账号时）。
+  /// 发件箱里服务端从没收下的（pts = 0、没发出去）只存在本机，重新同步也拿不回来：留着，用户还能重发或删掉。
   public func reset() throws {
     try db.write { db in
-      for table in ["dialog", "peer", "chatState", "message", "chatEvent", "outbox"] {
+      for table in ["dialog", "peer", "chatState", "message", "chatEvent"] {
         try db.execute(sql: "delete from \(table)")
       }
+      try Self.deleteServerKnownOutbox(db)
       try db.execute(sql: "delete from kv where key = 'pts'")
+    }
+  }
+
+  /// 换账号：连同账号设置、媒体索引一起清掉（reset 保留它们，是因为同一账号重新同步时用得上）。
+  /// 本机未发出的消息属于旧账号，也一起删。
+  public func resetForAnotherAccount() throws {
+    try reset()
+    try db.write { db in
+      try db.execute(sql: "delete from outbox")
+      try db.execute(sql: "delete from kv where key like 'settings:%' or key = 'mediaIndexBackfill'")
+      try db.execute(sql: "delete from mediaIndex")
+    }
+  }
+
+  private static func deleteServerKnownOutbox(_ db: Database) throws {
+    let rows = try Row.fetchAll(db, sql: "select clientRandomId, state, data from outbox")
+    for row in rows {
+      let state: Int = row["state"]
+      let entry = try? Qqbridge_V1_OutboxEntry(serializedBytes: row["data"] as Data)
+      let localOnly = state != Qqbridge_V1_OutboxState.sent.rawValue && (entry?.pts ?? 0) == 0
+      if !localOnly {
+        try db.execute(sql: "delete from outbox where clientRandomId = ?", arguments: [row["clientRandomId"] as Int64])
+      }
     }
   }
 }

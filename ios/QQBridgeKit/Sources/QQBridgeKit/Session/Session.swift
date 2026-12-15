@@ -144,9 +144,10 @@ public final class Session: Sendable {
     return revoke
   }
 
-  /// 清掉本地库（会话、消息、发件箱等）和媒体缓存。
+  /// 清掉本地库（会话、消息、发件箱、账号设置等）和媒体缓存。
+  /// 账号设置也要清：新账号没改过设置时服务端不会下发，否则一直显示上一个账号的。
   public func clearLocalData() async {
-    try? store.reset()
+    try? store.resetForAnotherAccount()
     try? store.forgetQqAccounts()
     _ = try? await media.clear()
   }
