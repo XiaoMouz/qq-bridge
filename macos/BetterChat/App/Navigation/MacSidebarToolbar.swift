@@ -8,7 +8,6 @@ final class MacSidebarToolbar {
   struct State: Equatable {
     var section: MacSidebarSection
     var contactsRefreshing: Bool
-    var showsArchived: Bool = false
     var hasUnread = false
     /// 窄栏：标题栏放不下按钮，切换按钮和分区都在栏内。
     var rail = false

@@ -119,7 +119,6 @@ final class MacWorkspaceCoordinator: MacWorkspaceCommands {
     let state = withObservationTracking {
       MacSidebarToolbar.State(section: sidebar.section,
                               contactsRefreshing: contacts.isRefreshing,
-                              showsArchived: dialogs.showsArchived,
                               hasUnread: sidebar.unread > 0,
                               rail: sidebar.isRail,
                               phoneManualOn: model.phoneNotifications.manualOn,
@@ -161,7 +160,6 @@ final class MacWorkspaceCoordinator: MacWorkspaceCommands {
     select(.messages)
   }
   func showContacts() { select(.contacts) }
-  func showSettings() { MacSettingsWindow.open() }
 
   func toggleChatInfo() {
     chatInfoOpen = !rootViewController.isInspectorShown

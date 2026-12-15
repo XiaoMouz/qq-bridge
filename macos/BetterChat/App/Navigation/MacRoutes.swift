@@ -11,13 +11,9 @@ enum MacSidebarSection: Int, CaseIterable, Hashable {
   var symbol: String {
     switch self { case .messages: MacSymbol.messages; case .contacts: MacSymbol.contacts }
   }
-  var selectedSymbol: String {
-    switch self { case .messages: MacSymbol.messagesSelected; case .contacts: MacSymbol.contactsSelected }
-  }
   var searchPrompt: String {
     switch self { case .messages: "搜索消息与联系人"; case .contacts: "搜索联系人" }
   }
-  var identifier: String { "mac.tab.\(self)" }
 }
 
 /// 设置窗口顶部的标签。

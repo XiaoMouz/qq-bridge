@@ -31,7 +31,6 @@ enum MacMetrics {
   static let rowSpacing: CGFloat = 10
   /// 传给共享 DialogRow / ArchiveRow 的尺寸；iOS 调用方不传，保持原有 48/56、12。
   static let dialogRow = DialogRowStyle(avatar: rowAvatar, tallAvatar: rowTallAvatar, spacing: rowSpacing)
-  static let settingsIconWidth: CGFloat = 22
 
   /// 输入区与工具栏符号的统一字号。
   static let toolbarSymbolPointSize: CGFloat = 17
@@ -49,8 +48,6 @@ enum MacSymbol {
   static let messagesSelected = "message.fill"
   static let contacts = "person.2"
   static let contactsSelected = "person.2.fill"
-  static let settings = "gearshape"
-  static let settingsSelected = "gearshape.fill"
   static let sync = "arrow.clockwise"
   static let archive = "tray"
   static let back = "chevron.backward"
