@@ -59,6 +59,8 @@ final class MentionCompletion {
   /// 把末尾的「@字」换成选中的人。
   func confirm(_ candidate: Candidate? = nil, into composer: Composer) {
     guard let query, let pick = candidate ?? candidates[safe: selected] else { return }
+    // query 是上一次文字变化时算的；这之后文字可能已经变短（全选删除后马上回车），对不上就不动文字。
+    guard composer.text.hasSuffix("@" + query) else { reset(); return }
     composer.text.removeLast(query.count)
     if pick.id == 0 { composer.mentionAll() } else { composer.insertMention(userId: pick.id, name: pick.name, replacingTrailingAt: true) }
     reset()
