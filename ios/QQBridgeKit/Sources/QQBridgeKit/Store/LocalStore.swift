@@ -167,22 +167,24 @@ extension LocalStore {
   /// 清空全部缓存（服务端要求重新同步、换账号时）。
   /// 发件箱里服务端从没收下的（pts = 0、没发出去）只存在本机，重新同步也拿不回来：留着，用户还能重发或删掉。
   public func reset() throws {
-    try db.write { db in
-      for table in ["dialog", "peer", "chatState", "message", "chatEvent"] {
-        try db.execute(sql: "delete from \(table)")
-      }
-      try Self.deleteServerKnownOutbox(db)
-      try db.execute(sql: "delete from kv where key = 'pts'")
-    }
+    try db.write { db in try Self.reset(db) }
   }
 
-  /// 换账号：连同账号设置、媒体索引一起清掉（reset 保留它们，是因为同一账号重新同步时用得上）。
-  /// 本机未发出的消息属于旧账号，也一起删。
+  static func reset(_ db: Database) throws {
+    for table in ["dialog", "peer", "chatState", "message", "chatEvent"] {
+      try db.execute(sql: "delete from \(table)")
+    }
+    try deleteServerKnownOutbox(db)
+    try db.execute(sql: "delete from kv where key = 'pts'")
+  }
+
+  /// 换账号：连同账号设置、记着的 QQ 号、媒体索引一起清掉（reset 保留它们，是因为同一账号重新同步时用得上）。
+  /// 本机未发出的消息属于旧账号，也一起删。放在一个事务里：中途失败不会留下一半是旧账号的库。
   public func resetForAnotherAccount() throws {
-    try reset()
     try db.write { db in
+      try Self.reset(db)
       try db.execute(sql: "delete from outbox")
-      try db.execute(sql: "delete from kv where key like 'settings:%' or key = 'mediaIndexBackfill'")
+      try db.execute(sql: "delete from kv where key like 'settings:%' or key like 'self:%' or key = 'mediaIndexBackfill'")
       try db.execute(sql: "delete from mediaIndex")
     }
   }

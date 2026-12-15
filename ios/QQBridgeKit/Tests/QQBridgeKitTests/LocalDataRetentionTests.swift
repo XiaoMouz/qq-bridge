@@ -133,13 +133,20 @@ import Testing
     var settings = Qqbridge_V1_AccountSettings()
     settings.phoneNotificationsOff = true
     try session.store.apply(settings: settings, pts: 1)
+    var account = Qqbridge_V1_QqAccountInfo()
+    account.id = 1
+    account.uin = 12345
+    try session.store.setQqAccounts([account])
     // 同一账号重新同步（reset）不清设置。
     try session.store.reset()
     let kept = try await session.store.db.read { db in try LocalStore.accountSettings(db) }
     #expect(kept.phoneNotificationsOff)
+    #expect(try session.store.knownQqAccounts() == [1: 12345])
     await session.clearLocalData()
     let cleared = try await session.store.db.read { db in try LocalStore.accountSettings(db) }
     #expect(!cleared.phoneNotificationsOff)
+    // 记着的 QQ 号（self:*）也一起清掉。
+    #expect(try session.store.knownQqAccounts().isEmpty)
   }
 
   // MARK: 缺陷 7：服务端要求重新同步不算掉线

@@ -148,7 +148,6 @@ public final class Session: Sendable {
   /// 账号设置也要清：新账号没改过设置时服务端不会下发，否则一直显示上一个账号的。
   public func clearLocalData() async {
     try? store.resetForAnotherAccount()
-    try? store.forgetQqAccounts()
     _ = try? await media.clear()
   }
 
