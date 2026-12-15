@@ -12,7 +12,7 @@ CHECKS = {
     "LoginViewModelCheck": ("MacAuthenticationService.swift", "MacLoginViewModel.swift"),
     "ManualSyncCheck": ("MacManualSync.swift",),
     "ChatOpenRequestCheck": ("MacChatOpenRequest.swift",),
-    "DownloadFilesCheck": ("MacDownloadFiles.swift",),
+    "DownloadFilesCheck": ("MacDownloadFiles.swift", "SafeFileName.swift"),
     "DownloadSettingsCheck": ("MacDownloadPreferences.swift", "MacDownloadSettingsViewModel.swift"),
     "GroupFileSelectionCheck": ("GroupFileSelection.swift",),
     "NotificationReadCheck": ("NotificationReadPolicy.swift",),

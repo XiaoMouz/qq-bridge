@@ -782,10 +782,8 @@ struct ForwardFileView: View {
       error = "文件没能下到本机，稍后再试"
       return
     }
-    let named = FileManager.default.temporaryDirectory.appendingPathComponent(file.name.isEmpty ? cached.lastPathComponent : file.name)
-    try? FileManager.default.removeItem(at: named)
-    try? FileManager.default.copyItem(at: cached, to: named)
-    fileURL = named
+    do { fileURL = try SafeFileName.temporaryCopy(of: cached, name: file.name) }
+    catch { self.error = error.localizedDescription }
     #endif
   }
 }

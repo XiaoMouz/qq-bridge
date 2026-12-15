@@ -19,6 +19,7 @@ Swift 6（严格并发）、SwiftUI + UIKit 聊天列表，iOS 26+。XcodeGen �
 | `App/CallManager.swift` / `CallKitBridge.swift` | 通话：来电、接听、打出去、通话界面、横幅；CallKit + PushKit |
 | `App/Push.swift` / `QuickReply.swift` | 推送注册、前台通知变 App 内横幅、快速回复 |
 | `App/SettingsViews.swift` / `StorageBrowseViews.swift` / `QqLoginSheet.swift` / `LoginView.swift` / `OtherTabs.swift` | 设置、偏好、存储页、QQ 扫码、登录（退出时可选保留缓存）、搜索标签页 |
+| `App/SafeFileName.swift` | QQ 文件名清理成安全的本机文件名；打开文件时拷到单独的 `tmp/open-<UUID>/`（iOS 打开、Mac 下载共用） |
 | `App/MessageSearch.swift` | 聊天记录服务端搜索的分页（`MessageSearchPager`，首页搜索和「查找聊天记录」共用）、结果的发送人 |
 | `NotificationService/` | 通知扩展：把推送做成通讯通知（发送者头像） |
 | `Shared/CommunicationContent.swift` | App 和通知扩展共用的通讯通知生成 |

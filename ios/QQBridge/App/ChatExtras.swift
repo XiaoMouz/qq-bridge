@@ -474,10 +474,8 @@ struct SharedMediaView: View {
       error = "文件已经过期，QQ 上也拿不到了"
       return
     }
-    let named = FileManager.default.temporaryDirectory.appendingPathComponent(f.name.isEmpty ? cached.lastPathComponent : f.name)
-    try? FileManager.default.removeItem(at: named)
-    try? FileManager.default.copyItem(at: cached, to: named)
-    fileURL = named
+    do { fileURL = try SafeFileName.temporaryCopy(of: cached, name: f.name) }
+    catch { self.error = error.localizedDescription }
     #endif
   }
 

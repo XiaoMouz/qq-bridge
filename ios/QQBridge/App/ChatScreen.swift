@@ -1396,10 +1396,7 @@ struct ChatScreen: View {
           fileURL = try await MacDownloads.shared.file(sha: file.media.sha256, name: file.name, session: session)
           #else
           let cached = try await session.media.file(for: file.media.sha256, chatId: chatId)
-          let named = FileManager.default.temporaryDirectory.appendingPathComponent(file.name.isEmpty ? cached.lastPathComponent : file.name)
-          try? FileManager.default.removeItem(at: named)
-          try FileManager.default.copyItem(at: cached, to: named)
-          fileURL = named
+          fileURL = try SafeFileName.temporaryCopy(of: cached, name: file.name)
           #endif
         } catch {
           show(Self.fileOpenFailure(error))

@@ -4,17 +4,8 @@ import Foundation
 
 /// 文件名来自 QQ，不能让路径分隔符或重名文件覆盖用户已有内容。
 enum MacDownloadFiles {
-  static func safeName(_ name: String, fallback: String) -> String {
-    let clean = name.components(separatedBy: CharacterSet(charactersIn: "/\\:").union(.controlCharacters)).joined(separator: "_")
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !clean.isEmpty, clean != ".", clean != ".." else { return fallback }
-    // APFS 单个文件名最长 255 字节；留出重名编号的空间，并保留扩展名。
-    var ext = (clean as NSString).pathExtension
-    while ext.utf8.count > 40 { ext.removeLast() }
-    var stem = ext.isEmpty ? clean : (clean as NSString).deletingPathExtension
-    while stem.utf8.count > 200 { stem.removeLast() }
-    return ext.isEmpty ? stem : "\(stem).\(ext)"
-  }
+  /// 清理规则见 SafeFileName（iOS 打开文件也用）。
+  static func safeName(_ name: String, fallback: String) -> String { SafeFileName.clean(name, fallback: fallback) }
 
   static func verify(_ url: URL, sha256: String) throws {
     let input = try FileHandle(forReadingFrom: url)
