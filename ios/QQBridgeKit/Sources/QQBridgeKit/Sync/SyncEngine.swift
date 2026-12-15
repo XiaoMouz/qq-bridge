@@ -397,6 +397,8 @@ public actor SyncEngine {
         events: r.events,
         newChatPts: r.chatPts,
         reset: r.tooLong && requestedPts > 0,
+        // 和 catchUpChat 一样：正在看的那段历史（pin）不随重置删掉，回前台时位置不被拉回最新。
+        keep: r.tooLong ? pinned[r.chatID] : nil,
         contiguous: firstScreen ? Self.span(r.messages) : nil
       )
       if !r.isFinal || r.chatPts < (observedChatPts[r.chatID] ?? 0) { try? await catchUpChat(r.chatID) }
