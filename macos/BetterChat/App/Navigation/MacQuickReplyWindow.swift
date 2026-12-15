@@ -67,9 +67,7 @@ final class MacQuickReplySceneDelegate: UIResponder, UIWindowSceneDelegate {
       onClose: { [weak self] composer in self?.composer = composer },
       onExpand: { [weak scene] composer in
         router?.workspace?.openChat(id, composer: composer)
-        if let main = UIApplication.shared.openSessions.first(where: { $0.configuration.name == "Main" }) {
-          UIApplication.shared.activateSceneSession(for: UISceneSessionActivationRequest(session: main))
-        }
+        MacWindowKind.activateMain()
         if let scene { UIApplication.shared.requestSceneSessionDestruction(scene.session, options: nil) }
       })
     let window = UIWindow(windowScene: scene)

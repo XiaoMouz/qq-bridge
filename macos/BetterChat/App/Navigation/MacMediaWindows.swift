@@ -123,7 +123,7 @@ final class MacMediaSceneDelegate: UIResponder, UIWindowSceneDelegate {
     // 媒体是临时窗口，不持久化账号对象或临时签名 URL；重启后不恢复失效的媒体场景。
     guard let content = MacMediaWindows.shared.take(options.userActivities) else {
       UIApplication.shared.requestSceneSessionDestruction(session, options: nil)
-      if !UIApplication.shared.openSessions.contains(where: { $0.configuration.name == "Main" }) {
+      if MacWindowKind.mainSession == nil {
         // 用户可能先关闭聊天再退出 App；只剩失效媒体会话时仍须恢复可用的主窗口。
         UIApplication.shared.activateSceneSession(for: UISceneSessionActivationRequest(role: .windowApplication))
       }

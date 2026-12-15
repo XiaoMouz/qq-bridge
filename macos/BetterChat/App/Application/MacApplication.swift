@@ -155,4 +155,18 @@ enum MacWindowKind {
     info[key] = name
     session.userInfo = info
   }
+
+  /// 主窗口的场景会话。代码里新建的场景 configuration.name 读回来可能是 nil（2026-10-18 实机），按委托和记下的类型找。
+  static var mainSession: UISceneSession? {
+    UIApplication.shared.openSessions.first {
+      $0.scene?.delegate is MacSceneDelegate || ($0.userInfo?[key] as? String) == "Main"
+    }
+  }
+
+  /// 把主窗口拿到前面；⌘W 关掉了就新开一个（重开的窗口接回保留的工作区）。
+  static func activateMain() {
+    let request = mainSession.map { UISceneSessionActivationRequest(session: $0) }
+      ?? UISceneSessionActivationRequest(role: .windowApplication)
+    UIApplication.shared.activateSceneSession(for: request)
+  }
 }
