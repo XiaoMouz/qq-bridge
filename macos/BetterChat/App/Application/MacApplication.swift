@@ -24,9 +24,23 @@ final class MacAppDelegate: UIResponder, UIApplicationDelegate {
     notifications.attach(AppModel.shared)
     PlatformQqLogin.open = { MacQqLoginWindow.open() }
     router.workspaceChanged = { UIMenuSystem.main.setNeedsRebuild() }
+    observeLogout()
     MacUpdater.start()
     return notifications.application(application, didFinishLaunchingWithOptions: options)
   }
+  /// 退出登录时拆掉保留的工作区、关掉媒体窗口。放在应用级：主窗口 ⌘W 关掉后还能从设置窗口退出登录，
+  /// 以前挂在主窗口的根视图上，这时不会执行，旧账号的工作区、设置页和媒体窗口都留着。
+  private func observeLogout() {
+    let loggedOut = withObservationTracking { AppModel.shared.session == nil } onChange: { [weak self] in
+      Task { @MainActor [weak self] in self?.observeLogout() }
+    }
+    defer { wasLoggedIn = !loggedOut }
+    guard loggedOut, wasLoggedIn else { return }
+    MacMediaWindows.shared.closeAll()
+    workspaces.discard()
+  }
+  private var wasLoggedIn = false
+
   func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
                    options: UIScene.ConnectionOptions) -> UISceneConfiguration {
     // 先看打开它的请求（新开的窗口带着对应的活动），再看会话里记下的窗口类型（重启恢复的窗口没有活动）。

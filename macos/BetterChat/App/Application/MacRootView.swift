@@ -21,12 +21,7 @@ struct MacRootView: View {
           .environment(\.macFullScreenCoverDidDismiss, { [weak router] in router?.workspace?.presentationDidDismiss() })
       }
     }
-    .onChange(of: model.session == nil) { _, loggedOut in
-      guard loggedOut else { return }
-      MacMediaWindows.shared.closeAll()
-      // 工作区不随窗口释放（MacWorkspaceKeeper），退出登录时在这里拆掉。
-      keeper.discard()
-    }
+    // 退出登录时的清理在 MacAppDelegate.observeLogout（主窗口关着时也要执行）。
   }
 }
 
