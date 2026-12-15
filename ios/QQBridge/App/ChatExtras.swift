@@ -235,6 +235,10 @@ struct SharedMediaView: View {
   @State private var nextOffset: Int32 = 0
   @State private var done = false
   @State private var loading = false
+  /// 这一页没拿到（网络错误）：显示重试，不当成「没有文件」。
+  @State private var loadFailed = false
+  /// 换标签 / 排序时换一个：旧请求回来后发现不是当前这一轮，结果丢掉。
+  @State private var generation = UUID()
   #endif
   @State private var target: MediaTarget?
   @State private var fileURL: URL?
@@ -275,6 +279,12 @@ struct SharedMediaView: View {
     .overlay {
       if items.isEmpty, loading {
         ProgressView()
+      } else if items.isEmpty, loadFailed {
+        ContentUnavailableView {
+          Label("没能加载", systemImage: "wifi.exclamationmark")
+        } actions: {
+          Button("重试") { Task { await loadMore() } }
+        }
       } else if items.isEmpty, done {
         ContentUnavailableView(tab == .media ? "没有图片和视频" : "没有文件", systemImage: tab == .media ? "photo.on.rectangle" : "doc")
       }
@@ -494,25 +504,34 @@ struct SharedMediaView: View {
 
   #if !targetEnvironment(macCatalyst)
   private func reload() async {
+    // 旧标签 / 排序的请求可能还没回来：换一轮，让它回来后作废，不挡住这一轮的第一页。
+    generation = UUID()
+    loading = false
     items = []
     nextBefore = 0
     nextOffset = 0
     done = false
+    loadFailed = false
     await loadMore()
   }
 
   private func loadMore() async {
     guard !done, !loading else { return }
+    let round = generation
     loading = true
-    defer { loading = false }
+    loadFailed = false
     var req = Qqbridge_V1_ListSharedMediaRequest()
     req.chatID = chatId
     req.kinds = tab == .media ? [.image, .video] : [.file]
     req.limit = 80
     req.sort = sort.api
     if sort == .newest { req.beforeSeq = nextBefore } else { req.offset = nextOffset }
-    guard let res = try? await session.api.messages.listSharedMedia(request: req, headers: session.api.headers).get() else {
-      done = true
+    let res = try? await session.api.messages.listSharedMedia(request: req, headers: session.api.headers).get()
+    guard round == generation else { return }
+    loading = false
+    guard let res, !Task.isCancelled else {
+      // 失败不是「没有了」：留着已加载的，翻到底或点重试时再要这一页。
+      loadFailed = true
       return
     }
     items += res.items
