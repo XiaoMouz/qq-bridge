@@ -65,6 +65,7 @@ final class AiVoicePreview {
     statusObservation = nil
     for observer in observers { NotificationCenter.default.removeObserver(observer) }
     observers = []
+    if player != nil { VoicePlayer.releasePlaybackSession() }
     player?.pause(); player?.replaceCurrentItem(with: nil); player = nil
     previewing = nil; error = nil
   }

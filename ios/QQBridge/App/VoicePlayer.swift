@@ -51,6 +51,14 @@ final class VoicePlayer {
   private enum AudioError: Error { case recordingInProgress }
   private static weak var current: VoicePlayer?
   static func stopCurrent() { current?.stop() }
+
+  /// 放完把音频会话交还：用户在听的音乐、播客接着放。
+  /// 只在会话还是播放用（.playback）时做：通话、录音已经改成 .playAndRecord，不能把它们的会话关掉。
+  static func releasePlaybackSession() {
+    let audio = AVAudioSession.sharedInstance()
+    guard audio.category == .playback else { return }
+    try? audio.setActive(false, options: .notifyOthersOnDeactivation)
+  }
   private(set) var playing: String?
   private(set) var playingID: VoicePlaybackID?
   private(set) var progress: Double = 0
@@ -222,6 +230,7 @@ final class VoicePlayer {
     observers = []
     if let ticker { player?.removeTimeObserver(ticker) }
     ticker = nil
+    if player != nil { Self.releasePlaybackSession() }
     player?.pause(); player?.replaceCurrentItem(with: nil); player = nil
     playing = nil; playingID = nil; progress = 0; duration = 0; scrubbing = false; waveFrame = nil; isLoading = false
     failure = nil; failedSHA = nil; failedID = nil
