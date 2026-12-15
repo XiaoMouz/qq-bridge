@@ -25,6 +25,9 @@ struct ChatScreen: View {
   @State private var visibleToken = UUID()
   @State private var items: [ChatItem] = []
   @State private var history = ChatHistoryPagination()
+  /// 列表已经按哪个 limit 显示过（观察送来了这个 limit 的快照）。放宽窗口后要等新快照到了再放宽下一次：
+  /// 滚动事件比重新渲染来得快，不等的话一次滚动会连加好几页，每次还在主线程上数一遍本地条数。
+  @State private var deliveredLimit = 0
   @State private var latestRequest = UUID()
   @State private var latestError: String?
   @State private var messageObservation = ChatMessageObservation()
@@ -548,6 +551,7 @@ struct ChatScreen: View {
       await messageObservation.observe(limit: observedLimit,
         using: SessionChatMessageObservationService(session: session, chatId: chatId)) { list in
           guard observedLimit == history.limit else { return }
+          deliveredLimit = observedLimit
           // 群名片变化不显示（旧数据里存过的也藏掉）。
           items = list.filter { if case .event(let e) = $0 { e.kind != "card_change" } else { true } }
           lookup.update(items)
@@ -1632,6 +1636,7 @@ struct ChatScreen: View {
       Task { await historyWindow.loadOlder(using: windowService) }
       return
     }
+    guard deliveredLimit == history.limit else { return }
     history.load(using: SessionChatHistoryPagingService(session: session, chatId: chatId))
   }
 
