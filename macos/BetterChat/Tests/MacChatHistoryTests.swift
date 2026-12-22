@@ -175,4 +175,17 @@ struct MacChatHistoryTests {
     await settle { !model.isLoadingMore }
     #expect(model.results.map(\.seq) == [9, 4])
   }
+
+  /// 2026-12-22：类型筛选加了「表情」，发给服务端的是 MessageFlag.sticker（1 << 7），可以和其他类型一起「或」。
+  @Test func stickerKindSendsStickerFlag() {
+    var filter = MessageSearchFilter()
+    filter.kinds = [.sticker]
+    var request = Qqbridge_V1_SearchMessagesRequest()
+    filter.apply(to: &request)
+    #expect(request.flagsAny == 1 << 7)
+    filter.kinds = [.sticker, .photo]
+    filter.apply(to: &request)
+    #expect(request.flagsAny == (1 << 7) | (1 << 0))
+    #expect(filter.kindsLabel == "图片、表情")
+  }
 }

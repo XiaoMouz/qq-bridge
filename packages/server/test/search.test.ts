@@ -75,6 +75,18 @@ describe('searchMessages', () => {
     await expect(searchMessages(t.db, acc.accountId, '', { senderIds: [30003] })).rejects.toBeInstanceOf(SearchQueryError);
   });
 
+  it('filters stickers: sticker images, super faces and face-only messages', async () => {
+    const { ingest } = services(t.db);
+    const msg = (seq: number, segments: Segment[]) => ({
+      scene: 'group' as const, peerId: 900777, seq, senderId: 20002, time: 1_700_100_000 + seq, segments, media: [], self: false, source: 'realtime' as const,
+    });
+    const chat = (await ingest.ingestMessage(acc.qqAccountId, msg(1, [{ type: 'face', faceId: '474', isLarge: true }]))).chatId;
+    await ingest.ingestMessage(acc.qqAccountId, msg(2, [{ type: 'face', faceId: '5' }, { type: 'face', faceId: '6' }]));
+    await ingest.ingestMessage(acc.qqAccountId, msg(3, [{ type: 'text', text: '笑死' }, { type: 'face', faceId: '5' }]));
+    await ingest.ingestMessage(acc.qqAccountId, msg(4, [{ type: 'market_face', emojiId: 'abc', summary: '[开心]' }]));
+    expect(seqs(await searchMessages(t.db, acc.accountId, '', { chatId: chat, flagsAny: MessageFlag.sticker }))).toEqual([4, 2, 1]);
+  });
+
   it('pages oldest first', async () => {
     const all: number[] = [];
     let before;

@@ -16,11 +16,12 @@ struct SearchChat: Hashable, Identifiable, Sendable {
 }
 
 enum SearchKind: String, CaseIterable, Identifiable, Sendable {
-  case photo, video, file, voice, link, mention
+  case photo, sticker, video, file, voice, link, mention
   var id: String { rawValue }
   var title: String {
     switch self {
     case .photo: "图片"
+    case .sticker: "表情"
     case .video: "视频"
     case .file: "文件"
     case .voice: "语音"
@@ -31,6 +32,7 @@ enum SearchKind: String, CaseIterable, Identifiable, Sendable {
   var icon: String {
     switch self {
     case .photo: "photo"
+    case .sticker: "face.smiling"
     case .video: "video"
     case .file: "doc"
     case .voice: "waveform"
@@ -42,6 +44,8 @@ enum SearchKind: String, CaseIterable, Identifiable, Sendable {
   var flags: UInt32 {
     switch self {
     case .photo: 1 << 0
+    // 表情图片、商城表情、超级表情和只有小黄脸的消息（服务端 messageFlags，2026-12-22 补了后两种）。
+    case .sticker: 1 << 7
     case .video: 1 << 1
     case .voice: 1 << 2
     case .file: 1 << 3
