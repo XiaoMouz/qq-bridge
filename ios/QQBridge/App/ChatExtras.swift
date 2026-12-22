@@ -9,7 +9,7 @@ import SwiftUI
 // MARK: - 跳到聊天里的某条消息
 
 /// 从会话详情里的子页面跳回聊天、定位到某条消息（看上下文）。
-struct MessageJump: Equatable {
+struct MessageJump: Hashable {
   let chatId: Int64
   let seq: Int64
   let id = UUID()
@@ -32,8 +32,8 @@ struct MessageJumpHandler: ViewModifier {
 
 // MARK: - 查找聊天记录
 
-/// 在服务端的完整聊天记录里查找：按搜索键才查，点结果回到聊天里的那条消息；滚到底继续往更早翻。
-/// 关键词、筛选和结果存在 AppModel.chatSearch 里：跳回聊天再回来，列表停在刚才点的那条。
+/// 在服务端的完整聊天记录里查找：按搜索键才查，点结果在结果列表上面推入聊天页看那条消息；滚到底继续往更早翻。
+/// 关键词、筛选和结果存在 AppModel.chatSearch 里：从聊天页返回或经「回到查找结果」回来，列表停在刚才点的那条。
 struct ChatSearchView: View {
   let session: Session
   let chatId: Int64
@@ -53,8 +53,11 @@ private struct ChatSearchList: View {
   let session: Session
   let chatId: Int64
   @Bindable var state: ChatSearchSession
-  @Environment(AppModel.self) private var model
   @State private var searchPresented = false
+  /// 点了的结果：在这一页上面推入聊天页，返回就回到结果（2026-12-22 用户反馈：以前走 openMessage，查找页盖住聊天页时
+  /// openChatId 是空的，于是登记 pendingChat，会话列表清空导航栈重进会话，返回落到会话列表）。
+  /// 也不发 model.messageJump：底下同一个会话的聊天页会收下它，收起整个详情栈。
+  @State private var opened: MessageJump?
   /// 结果里的语音共用一个播放器，离开页面时停掉；没有缩略图的媒体攒一起向服务端要。
   @State private var voice = VoicePlayer()
   @State private var requester = MediaRequester()
@@ -92,6 +95,9 @@ private struct ChatSearchList: View {
     .navigationTitle("查找聊天记录")
     .navigationBarTitleDisplayMode(.inline)
     .overlay { status }
+    .navigationDestination(item: $opened) { jump in
+      ChatScreen(session: session, chatId: jump.chatId, openAt: jump.seq, opensFromSearchList: true)
+    }
   }
 
   private func resultRow(_ m: Qqbridge_V1_Message) -> some View {
@@ -114,7 +120,7 @@ private struct ChatSearchList: View {
       searchPresented = false
       state.current = m.searchKey
       state.navigating = true
-      model.openMessage(chatId: chatId, seq: m.seq)
+      opened = MessageJump(chatId: chatId, seq: m.seq)
     })
     .listRowBackground(state.current == m.searchKey ? Color.accentColor.opacity(0.12) : nil)
     .id(m.searchKey)
@@ -148,7 +154,8 @@ private struct ChatSearchList: View {
 }
 #endif
 
-/// 聊天页底部：从查找结果跳过来以后，逐条看上一条 / 下一条，点中间回到结果列表。
+/// 聊天页底部：从查找结果跳过来以后，逐条看上一条 / 下一条，点中间回到结果列表
+/// （从结果推入的聊天页是退回上一页，其他聊天页推入结果列表，见 ChatScreen.opensFromSearchList）。
 struct ChatSearchNavigator: View {
   let state: ChatSearchSession
   let onJump: (Int64) -> Void

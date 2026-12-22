@@ -19,6 +19,12 @@ struct ChatScreen: View {
   var restoredPosition: Int64? = nil
   /// Mac 主窗口：看到的位置变了（屏幕中间那条；nil = 在最底下），由工作区记下来跨启动恢复。iOS 不传。
   var onPositionChange: ((Int64?) -> Void)? = nil
+  /// iPhone 从搜索结果推入的聊天页：打开后跳到这条并高亮。不经 model.messageJump：别处（消息标签页、底下的聊天页）
+  /// 开着同一个会话时会先收下跳转，还会收起它自己的详情栈。
+  var openAt: Int64? = nil
+  /// 从「查找聊天记录」的结果推入：底部「回到查找结果」退回上一页（就是结果列表），
+  /// 不再推一层结果列表，来回点结果不会越叠越深。
+  var opensFromSearchList = false
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
   /// 这个聊天页在「正在看的会话」里的登记号（同一个会话可能同时有两页，例如快速回复浮层）。
@@ -97,6 +103,8 @@ struct ChatScreen: View {
   @State private var positionRestoreDone = false
   /// 从查找结果跳来后，点底部的位置回到结果列表。
   @State private var showSearchList = false
+  /// openAt 已经跳过（.task 每次重新出现都会再跑，从资料页等下一级回来不能再拉回那条）。
+  @State private var openAtDone = false
   @State private var showCalendar = false
   /// 日期徽章上那天（日历打开时停在这个月）。
   @State private var scrollDayTime: Int64?
@@ -523,6 +531,12 @@ struct ChatScreen: View {
     }
     #endif
     .task { await open() }
+    .task {
+      guard let seq = openAt, !openAtDone else { return }
+      openAtDone = true
+      // 和经 MessageJumpHandler 新开的聊天页一样，等首屏出来再定位。
+      _ = await jump(to: seq, delay: .milliseconds(items.isEmpty ? 1200 : 500))
+    }
     .onAppear {
       if searchingFor == nil { history.resume(using: SessionChatHistoryPagingService(session: session, chatId: chatId)) }
       // 从下一级页面（群资料、个人资料）返回：焦点是系统还回来的。
@@ -943,7 +957,9 @@ struct ChatScreen: View {
   /// 查找结果的上一条 / 下一条（iPhone；Mac 的结果列表一直在检查器里）。
   @ViewBuilder private var searchNavigator: some View {
     if let state = model.existingChatSearch(chatId), state.navigating, !selection.active {
-      ChatSearchNavigator(state: state, onJump: { seq in Task { _ = await jump(to: seq) } }, onList: { showSearchList = true })
+      ChatSearchNavigator(state: state, onJump: { seq in Task { _ = await jump(to: seq) } }, onList: {
+        if opensFromSearchList { dismiss() } else { showSearchList = true }
+      })
         .padding(.bottom, 12)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }

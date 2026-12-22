@@ -140,6 +140,7 @@ struct SearchView: View {
       .contentMargins(.top, 8, for: .scrollContent)
       .navigationTitle("搜索")
       .navigationDestination(for: Int64.self) { ChatScreen(session: session, chatId: $0) }
+      .navigationDestination(for: MessageJump.self) { ChatScreen(session: session, chatId: $0.chatId, openAt: $0.seq) }
       .navigationDestination(for: SearchProfileRoute.self) {
         UserProfileView(session: session, userId: $0.userId, groupMember: nil, viaGroupId: $0.groupId)
       }
@@ -238,9 +239,9 @@ struct SearchView: View {
     model.openMessage(chatId: m.chatID, seq: m.seq)
     model.pendingChat = m.chatID
     #else
-    // 不用 openMessage：它会切到消息标签页；这里在搜索自己的导航栈里打开，聊天页出现时收下跳转。
-    model.messageJump = MessageJump(chatId: m.chatID, seq: m.seq)
-    path.append(m.chatID)
+    // 不用 openMessage：它会切到消息标签页；这里在搜索自己的导航栈里打开，返回回到结果。
+    // 要跳的消息随路由带给聊天页，不发 model.messageJump：消息标签页里开着同一个会话时会被那边先收下。
+    path.append(MessageJump(chatId: m.chatID, seq: m.seq))
     #endif
   }
 }
@@ -276,10 +277,9 @@ private struct SearchChatLink<Label: View>: View {
     #else
     if let seq, let path {
       // 以前 iPhone 上只推入会话页、没带 seq，聊天记录结果点进去停在最新处。
-      // 不用 openMessage：它会切到消息标签页；这里在搜索自己的导航栈里打开，聊天页出现时收下跳转。
+      // 不用 openMessage：它会切到消息标签页；这里在搜索自己的导航栈里打开，要跳的消息随路由带给聊天页。
       Button {
-        model.messageJump = MessageJump(chatId: chatId, seq: seq)
-        path.wrappedValue.append(chatId)
+        path.wrappedValue.append(MessageJump(chatId: chatId, seq: seq))
       } label: { label() }
       .tint(.primary)
     } else {
