@@ -64,6 +64,11 @@ interface AccountHealth extends QqHealthInfo {
   lastEventAt: number;
   lastProbeAt: number;
   probeFailures: number;
+  /**
+   * 第几次连上（onConnected 加一）。被替换的旧连接异步关闭，它上面没结束的探测、静默检查在新连接之后才返回：
+   * 代数对不上就丢掉结果，否则旧连接的失败会算进新连接的失败次数，旧连接的成功会把还没探测过的新连接直接标成在线。
+   */
+  generation: number;
   /** 连续探测成功的次数（探测失败时清零）。 */
   probeSuccesses: number;
   cause: QqHealthCause | null;
@@ -82,7 +87,8 @@ export const SILENCE_SUSPECT_REASON = 'QQ 可能已掉线（探测正常，等�
 export class QqHealth {
   private readonly accounts = new Map<number, AccountHealth>();
   private readonly expectedCache = new Map<number, { at: number; value: number }>();
-  private readonly ticking = new Set<number>();
+  /** 正在 tick 的账号 → 那次 tick 的连接代数。 */
+  private readonly ticking = new Map<number, number>();
   private timer: NodeJS.Timeout | null = null;
   private readonly o: Required<Omit<QqHealthOptions, 'logger' | 'onChange' | 'selfUin' | 'recentCounts'>> &
     Pick<QqHealthOptions, 'logger' | 'onChange'> &
@@ -147,6 +153,7 @@ export class QqHealth {
    */
   onConnected(qqAccountId: number): Promise<void> {
     const a = this.account(qqAccountId);
+    a.generation += 1;
     a.lastEventAt = this.o.now();
     a.lastProbeAt = 0;
     a.probeFailures = 0;
@@ -185,25 +192,31 @@ export class QqHealth {
   }
 
   async tick(qqAccountId: number): Promise<void> {
-    if (!this.hub.isConnected(qqAccountId) || this.ticking.has(qqAccountId)) return;
-    this.ticking.add(qqAccountId);
+    if (!this.hub.isConnected(qqAccountId)) return;
+    const a = this.account(qqAccountId);
+    const gen = a.generation;
+    // 同一个连接同时只跑一个 tick；重连后的不等旧连接上那个（它的结果会被丢掉）。
+    if (this.ticking.get(qqAccountId) === gen) return;
+    this.ticking.set(qqAccountId, gen);
     try {
-      await this.checkSilence(qqAccountId);
-      const a = this.account(qqAccountId);
+      await this.checkSilence(qqAccountId, gen);
+      if (a.generation !== gen) return;
       const due = a.state !== 'online' ? this.o.tickMs : this.o.probeEveryMs;
-      if (this.o.now() - a.lastProbeAt >= due) await this.probe(qqAccountId);
+      if (this.o.now() - a.lastProbeAt >= due) await this.probe(qqAccountId, gen);
     } finally {
-      this.ticking.delete(qqAccountId);
+      if (this.ticking.get(qqAccountId) === gen) this.ticking.delete(qqAccountId);
     }
   }
 
-  private async checkSilence(qqAccountId: number): Promise<void> {
+  private async checkSilence(qqAccountId: number, gen: number): Promise<void> {
     const a = this.account(qqAccountId);
     if (a.cause === 'kicked') return;
-    const silence = this.o.now() - a.lastEventAt;
-    if (silence < this.o.silenceMs) return;
+    if (this.o.now() - a.lastEventAt < this.o.silenceMs) return;
     const expected = await this.expected(qqAccountId);
-    if (expected < this.o.minExpected) return;
+    // 等查询时重连了、或被踢了（await 之后重新读，TS 的收窄不知道它会变）。
+    if (a.generation !== gen || (a.cause as AccountHealth['cause']) === 'kicked') return;
+    const silence = this.o.now() - a.lastEventAt;
+    if (silence < this.o.silenceMs || expected < this.o.minExpected) return;
     const minutes = Math.round(silence / 60_000);
     const reason = `已 ${minutes} 分钟没收到消息（平时这段时间约 ${expected} 条），QQ 可能已掉线`;
     if (silence >= this.o.offlineSilenceMs && a.silenceCleared !== a.lastEventAt) {
@@ -214,11 +227,11 @@ export class QqHealth {
     }
   }
 
-  private async probe(qqAccountId: number): Promise<void> {
+  private async probe(qqAccountId: number, gen: number): Promise<void> {
     const a = this.account(qqAccountId);
     a.lastProbeAt = this.o.now();
     const uin = await this.o.selfUin(qqAccountId);
-    if (uin === null) return;
+    if (uin === null || a.generation !== gen) return;
     let error: string | null = null;
     try {
       const res = await this.hub.call<{ status?: number }>(
@@ -230,6 +243,10 @@ export class QqHealth {
       if (typeof res?.status !== 'number') error = `unexpected result ${JSON.stringify(res)}`;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
+    }
+    if (a.generation !== gen) {
+      this.o.logger?.info({ qqAccountId, error }, 'qq health probe from a replaced connection ignored');
+      return;
     }
     if (error === null) {
       a.probeFailures = 0;
@@ -281,6 +298,7 @@ export class QqHealth {
         since: now,
         lastEventAt: now,
         lastProbeAt: 0,
+        generation: 0,
         probeFailures: 0,
         probeSuccesses: 0,
         cause: 'connect',

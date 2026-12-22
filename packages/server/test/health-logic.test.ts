@@ -223,3 +223,67 @@ describe('QqHealth: onChange 带原因类别', () => {
     ]);
   });
 });
+
+describe('QqHealth: 重连时旧连接上的探测', () => {
+  function deferredHub() {
+    const pending: { resolve: (v: unknown) => void; reject: (e: Error) => void }[] = [];
+    const hub = {
+      isConnected: () => true,
+      call<T>(): Promise<T> {
+        return new Promise<T>((resolve, reject) => pending.push({ resolve: resolve as (v: unknown) => void, reject }));
+      },
+    };
+    return { hub, pending };
+  }
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  function make(hub: ReturnType<typeof deferredHub>['hub']) {
+    const state = { now: Date.UTC(2026, 11, 22, 10) };
+    const health = new QqHealth(null as unknown as Db, hub, {
+      now: () => state.now,
+      selfUin: async () => 10001,
+      recentCounts: async () => [0, 0, 0, 0, 0, 0, 0],
+      probeFailuresForOffline: 1, // 一次失败就判掉线：旧连接的失败要是算进来，马上就能看出来
+    });
+    return { health, state };
+  }
+
+  it('旧连接上的探测失败不算进新连接；新连接自己探测确认', async () => {
+    const { hub, pending } = deferredHub();
+    const { health } = make(hub);
+    const first = health.onConnected(QQ);
+    await flush();
+    pending[0]!.resolve({ status: 10 });
+    await first;
+    expect(health.info(QQ).state).toBe('online');
+
+    health.onSendError(QQ, 'result 1006514'); // 旧连接上开始探测（还没返回）
+    await flush();
+    expect(pending).toHaveLength(2);
+    const second = health.onConnected(QQ); // 插件重连：新连接马上自己探测，不等旧的
+    await flush();
+    expect(pending).toHaveLength(3);
+    pending[1]!.reject(new Error('upstream connection replaced'));
+    await flush();
+    expect(health.info(QQ).state).toBe('unconfirmed');
+    pending[2]!.resolve({ status: 10 });
+    await second;
+    expect(health.info(QQ).state).toBe('online');
+  });
+
+  it('旧连接上的探测成功不把还没确认的新连接标成在线', async () => {
+    const { hub, pending } = deferredHub();
+    const { health } = make(hub);
+    const first = health.onConnected(QQ);
+    await flush();
+    const second = health.onConnected(QQ);
+    await flush();
+    expect(pending).toHaveLength(2);
+    pending[0]!.resolve({ status: 10 });
+    await first;
+    expect(health.info(QQ).state).toBe('unconfirmed');
+    pending[1]!.reject(new Error('timeout'));
+    await second;
+    expect(health.info(QQ).state).toBe('offline'); // 新连接自己的失败照常算
+  });
+});
