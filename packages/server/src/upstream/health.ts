@@ -12,8 +12,9 @@
 // - 发消息返回 1006514 / 网络连接异常 → 疑似掉线，马上探测。
 // - 服务端启动、插件（重新）连上：先是「未确认」（unconfirmed），马上探测一次，成功才算在线（再由 onChange 安排对账）。
 //   状态只在内存里：原来连上就直接算在线，QQ 静默失效期间重启服务端或插件重连，对账会把本地缓存记成「已核对」（2026-12-22 评审）。
-// - 静默判出的掉线：之后连续 silenceRecoveryProbes 次探测成功，降回疑似（不再要求重新登录、也不再推送），
+// - 静默判出的掉线：掉线满 offlineSilenceMs、且连续 silenceRecoveryProbes 次探测成功，降回疑似（不再要求重新登录、也不再推送），
 //   这段静默里不再升级成掉线，直到收到新事件。假期群都安静时不会一直挂着「已掉线」；疑似时照样不补缺口，存档不受影响。
+//   要等够时间：2026-11-22 那次探测一直成功，只按次数（不在线时每分钟探测）一分钟就会降级，误导成「没事」。
 // 不在线时暂停对账和补缺口：那时 QQ 返回的只是本地缓存，照常补会把空白区间记成「已核对」。恢复后马上对账。
 import { sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
@@ -44,7 +45,7 @@ export interface QqHealthOptions {
   minExpected?: number;
   probeFailuresForOffline?: number;
   probeTimeoutMs?: number;
-  /** 静默判出的掉线，连续多少次探测成功后降回疑似。 */
+  /** 静默判出的掉线，掉线满 offlineSilenceMs 后、连续多少次探测成功降回疑似。 */
   silenceRecoveryProbes?: number;
   /** 查自己的 QQ 号（默认查 qq_accounts；测试可替换）。 */
   selfUin?: (qqAccountId: number) => Promise<number | null>;
@@ -70,6 +71,9 @@ interface AccountHealth extends QqHealthInfo {
 }
 
 const SEND_NETWORK_ERROR = /1006514|网络连接异常/;
+
+/** 静默掉线降回疑似后的原因（接在「已 N 分钟没收到消息，」后面）。 */
+export const SILENCE_SUSPECT_REASON = 'QQ 可能已掉线（探测正常，等新消息确认）';
 
 export class QqHealth {
   private readonly accounts = new Map<number, AccountHealth>();
@@ -227,11 +231,17 @@ export class QqHealth {
       a.probeFailures = 0;
       a.probeSuccesses += 1;
       if (a.state !== 'online' && (a.cause === 'probe' || a.cause === 'connect')) this.set(qqAccountId, 'online', '', null);
-      else if (a.state === 'offline' && a.cause === 'silence' && a.probeSuccesses >= this.o.silenceRecoveryProbes) {
-        // 静默判出的掉线，但探测一直正常：多半只是没人说话。降回疑似（不补缺口），这段静默里不再升级。
+      else if (
+        a.state === 'offline' &&
+        a.cause === 'silence' &&
+        a.probeSuccesses >= this.o.silenceRecoveryProbes &&
+        this.o.now() - a.since >= this.o.offlineSilenceMs
+      ) {
+        // 静默判出的掉线已经挂了 offlineSilenceMs，探测一直正常：降回疑似（不补缺口），这段静默里不再升级。
+        // 措辞保持中性：探测正常不能证明 QQ 在线（2026-11-22 失效期间探测照样成功）。
         a.silenceCleared = a.lastEventAt;
         const minutes = Math.round((this.o.now() - a.lastEventAt) / 60_000);
-        this.set(qqAccountId, 'suspect', `已 ${minutes} 分钟没收到消息，但 QQ 服务器探测正常，可能只是没人说话`, 'silence');
+        this.set(qqAccountId, 'suspect', `已 ${minutes} 分钟没收到消息，${SILENCE_SUSPECT_REASON}`, 'silence');
       }
       return;
     }

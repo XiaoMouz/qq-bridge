@@ -1,7 +1,7 @@
 // QqHealth 的状态机（不连数据库：自己的 QQ 号和前 7 天的事件数由测试给出）。
 import { describe, expect, it, vi } from 'vitest';
 import type { Db } from '../src/db/client.ts';
-import { QqHealth, UNCONFIRMED_REASON, type QqHealthInfo, type QqHealthOptions } from '../src/upstream/health.ts';
+import { QqHealth, SILENCE_SUSPECT_REASON, UNCONFIRMED_REASON, type QqHealthInfo, type QqHealthOptions } from '../src/upstream/health.ts';
 
 const MIN = 60_000;
 const QQ = 1;
@@ -129,7 +129,7 @@ describe('QqHealth: tick 出错不外抛', () => {
 });
 
 describe('QqHealth: 静默判出的掉线', () => {
-  it('探测连续 2 次成功后降回疑似，这段静默里不再升级；有新事件才在线', async () => {
+  it('掉线满 60 分钟、且连续 2 次探测成功才降回疑似，原因保持中性；这段静默里不再升级；有新事件才在线', async () => {
     const s = setup();
     await s.health.onConnected(QQ);
     s.state.now += 25 * MIN;
@@ -137,11 +137,18 @@ describe('QqHealth: 静默判出的掉线', () => {
     expect(s.health.info(QQ).state).toBe('suspect');
     s.state.now += 40 * MIN;
     await s.health.tick(QQ);
-    expect(s.health.info(QQ).state).toBe('offline'); // 静默 65 分钟；同一轮紧接着的探测成功算第 1 次
-    s.state.now += MIN;
+    expect(s.health.info(QQ).state).toBe('offline'); // 静默 65 分钟
+    const offlineAt = s.state.now;
+    // 不在线时每分钟探测、一直成功：59 分钟里都还是掉线（2026-11-22 那次探测就是一直成功的）。
+    for (let i = 1; i < 60; i++) {
+      s.state.now += MIN;
+      await s.health.tick(QQ);
+      expect(s.health.info(QQ).state).toBe('offline');
+    }
+    s.state.now = offlineAt + 60 * MIN;
     await s.health.tick(QQ);
-    expect(s.health.info(QQ)).toMatchObject({ state: 'suspect' }); // 2 次
-    expect(s.health.info(QQ).reason).toContain('探测正常');
+    expect(s.health.info(QQ)).toMatchObject({ state: 'suspect', reason: `已 125 分钟没收到消息，${SILENCE_SUSPECT_REASON}` });
+    expect(s.health.info(QQ).reason).not.toContain('没人说话');
     expect(s.health.canBackfill(QQ)).toBe(false); // 疑似仍不补缺口
     for (let i = 0; i < 5; i++) {
       s.state.now += MIN;
@@ -155,12 +162,31 @@ describe('QqHealth: 静默判出的掉线', () => {
     expect(states).toEqual(['online', 'suspect', 'offline', 'suspect', 'online']);
   });
 
-  it('降回疑似后又有一次探测失败、再静默：新一段静默照常判掉线', async () => {
+  it('掉线满 60 分钟时最近一次探测失败过：要重新数够 2 次成功', async () => {
+    let fail = false;
+    const s = setup({ probe: () => { if (fail) throw new Error('timeout'); return { status: 10 }; } });
+    await s.health.onConnected(QQ);
+    s.state.now += 65 * MIN;
+    await s.health.tick(QQ);
+    expect(s.health.info(QQ).state).toBe('offline');
+    s.state.now += 59 * MIN;
+    fail = true;
+    await s.health.tick(QQ); // 失败 1 次：计数清零（2 次才算探测掉线，原因仍是静默）
+    fail = false;
+    s.state.now += MIN;
+    await s.health.tick(QQ); // 成功 1 次
+    expect(s.health.info(QQ).state).toBe('offline');
+    s.state.now += MIN;
+    await s.health.tick(QQ); // 成功 2 次
+    expect(s.health.info(QQ).state).toBe('suspect');
+  });
+
+  it('降回疑似后有新事件、再静默：新一段静默照常判掉线', async () => {
     const s = setup();
     await s.health.onConnected(QQ);
     s.state.now += 65 * MIN;
     await s.health.tick(QQ);
-    s.state.now += MIN;
+    s.state.now += 60 * MIN;
     await s.health.tick(QQ);
     expect(s.health.info(QQ).state).toBe('suspect');
     s.health.onEvent(QQ, { post_type: 'message' });
