@@ -1390,6 +1390,8 @@ function adminService(deps: ApiDeps): ServiceImpl<typeof AdminService> {
 const QQ_HEALTH = {
   online: QqHealth.ONLINE,
   suspect: QqHealth.SUSPECT,
+  // 刚连上、还没确认：客户端按疑似显示（原因里写着正在确认），不改 proto。
+  unconfirmed: QqHealth.SUSPECT,
   offline: QqHealth.OFFLINE,
   disconnected: QqHealth.DISCONNECTED,
 } as const;

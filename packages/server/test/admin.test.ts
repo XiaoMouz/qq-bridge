@@ -29,7 +29,7 @@ describe('deep archive and archive status', () => {
     const { ingest } = services(t.db);
     const acc = await createTestAccount(t.db, ingest);
     let connected = true;
-    let info: { state: 'online' | 'suspect' | 'offline'; reason: string; since: number } = { state: 'online', reason: '', since: 0 };
+    let info: { state: 'online' | 'unconfirmed' | 'suspect' | 'offline'; reason: string; since: number } = { state: 'online', reason: '', since: 0 };
     let outage: { from: number; to: number } | null = null;
     let missing = 0;
     const hub = {
@@ -57,6 +57,11 @@ describe('deep archive and archive status', () => {
 
     expect((await status()).qq[0]).toMatchObject({ connected: true, health: 'online' });
     expect((await status()).archive).toMatchObject({ advice: 'none' });
+
+    // 刚连上、还没探测确认：按疑似给客户端，存档建议等待。
+    info = { state: 'unconfirmed', reason: '刚连上，正在确认 QQ 是否在线', since: Date.now() };
+    expect((await status()).qq[0]).toMatchObject({ connected: true, health: 'unconfirmed' });
+    expect((await status()).archive.advice).toBe('wait');
 
     // 疑似掉线：还算连着（不弹登录），但建议先重新登录。
     info = { state: 'suspect', reason: '已 25 分钟没收到消息', since: Date.now() };

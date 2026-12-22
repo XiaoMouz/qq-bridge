@@ -40,7 +40,7 @@ export function createUpstream(
 ) {
   const log = logger.child({ component: 'upstream' });
   const hub = new UpstreamHub(db, ingest, { token: config.token, resolveAccount: () => resolveAccount(db, config.account), logger: log });
-  // reconciler 在下面建；恢复在线时要马上对账补上掉线期间的消息。
+  // reconciler 在下面建；恢复在线（含刚连上后第一次探测成功）时对账补上掉线期间的消息。
   let onRecovered: (qqAccountId: number) => void = () => undefined;
   const health = new QqHealth(db, hub, {
     logger: log,
@@ -69,26 +69,32 @@ export function createUpstream(
   });
   const mediaSource = new NapcatMediaSource(db, hub);
   hub.onEvents = (qqAccountId) => inbox.poke(qqAccountId);
-  let connecting = false;
-  onRecovered = (qqAccountId) => {
-    if (!connecting && hub.isConnected(qqAccountId)) reconciler.schedule(qqAccountId, { delayMs: 0 });
-  };
   const timers: NodeJS.Timeout[] = [];
   const secondPass = new Map<number, NodeJS.Timeout>();
-  hub.onConnected = (info) => {
-    // 重新连上算恢复在线；对账由下面这次（等 3 秒，先让积压的实时事件入库）负责，不用 onRecovered 马上再来一次。
-    connecting = true;
-    health.onConnected(info.qqAccountId);
-    connecting = false;
-    reconciler.schedule(info.qqAccountId);
+  /** 连上之后还没确认在线过的：确认后按「刚连上」对账（等积压事件入库、过一会儿再对一次）。 */
+  const justConnected = new Set<number>();
+  onRecovered = (qqAccountId) => {
+    if (!hub.isConnected(qqAccountId)) return;
+    if (!justConnected.delete(qqAccountId)) {
+      reconciler.schedule(qqAccountId, { delayMs: 0 });
+      return;
+    }
+    // 等 3 秒（startDelayMs），先让积压的实时事件入库。
+    reconciler.schedule(qqAccountId);
     // 刚登录时内核的最近会话快照可能还是旧的（见 reconcile.ts 开头），过一会儿再对一次。
-    clearTimeout(secondPass.get(info.qqAccountId));
+    clearTimeout(secondPass.get(qqAccountId));
     const t = setTimeout(() => {
-      secondPass.delete(info.qqAccountId);
-      if (hub.isConnected(info.qqAccountId)) reconciler.schedule(info.qqAccountId, { delayMs: 0 });
+      secondPass.delete(qqAccountId);
+      if (hub.isConnected(qqAccountId) && health.canBackfill(qqAccountId)) reconciler.schedule(qqAccountId, { delayMs: 0 });
     }, RECONCILE_SECOND_PASS_MS);
     t.unref();
-    secondPass.set(info.qqAccountId, t);
+    secondPass.set(qqAccountId, t);
+  };
+  hub.onConnected = (info) => {
+    // 连上不等于 QQ 在线（服务端重启、插件重连时 QQ 可能早已静默失效）：先记为未确认并马上探测，
+    // 探测成功 → 在线 → onChange → onRecovered 才对账。探测失败就一直不对账，直到恢复。
+    justConnected.add(info.qqAccountId);
+    void health.onConnected(info.qqAccountId);
   };
   let lastLogged = 0;
   return {

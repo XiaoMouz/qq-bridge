@@ -57,12 +57,12 @@ describe('QqHealth', () => {
     const hub = fakeHub(() => ({ status: 10 })); // 探测照常成功：只靠静默判断
     const changes: QqHealthInfo[] = [];
     const health = new QqHealth(t.db, hub, { now: () => now, onChange: (_id, info) => changes.push(info) });
-    health.onConnected(acc.qqAccountId);
+    await health.onConnected(acc.qqAccountId); // 先未确认，马上探测一次，成功才在线
 
     now += 10 * MIN;
     await health.tick(acc.qqAccountId);
     expect(health.info(acc.qqAccountId).state).toBe('online');
-    expect(hub.calls.map((c) => c.params)).toEqual([{ name: 'nc_get_user_status', params: { user_id: acc.uin } }]);
+    expect(hub.calls.map((c) => c.params)).toEqual(Array(2).fill({ name: 'nc_get_user_status', params: { user_id: acc.uin } }));
 
     now += 15 * MIN;
     await health.tick(acc.qqAccountId);
@@ -77,7 +77,7 @@ describe('QqHealth', () => {
     health.onEvent(acc.qqAccountId, { post_type: 'message' });
     expect(health.info(acc.qqAccountId).state).toBe('online');
     expect(health.lastOutage(acc.qqAccountId)).toEqual({ from: Date.UTC(2026, 10, 22, 3, 2), to: now });
-    expect(changes.map((c) => c.state)).toEqual(['suspect', 'offline', 'online']);
+    expect(changes.map((c) => c.state)).toEqual(['online', 'suspect', 'offline', 'online']);
   });
 
   it('stays quiet at night when there is normally nothing to receive', async () => {
@@ -86,7 +86,7 @@ describe('QqHealth', () => {
     let now = Date.UTC(2026, 10, 21, 20, 0);
     await seedHistory(acc, now + 90 * MIN, 4, 90 * MIN);
     const health = new QqHealth(t.db, fakeHub(() => ({ status: 10 })), { now: () => now });
-    health.onConnected(acc.qqAccountId);
+    await health.onConnected(acc.qqAccountId);
     now += 90 * MIN;
     await health.tick(acc.qqAccountId);
     expect(health.info(acc.qqAccountId).state).toBe('online');
@@ -102,9 +102,8 @@ describe('QqHealth', () => {
       return { status: 10 };
     });
     const health = new QqHealth(t.db, hub, { now: () => now });
-    health.onConnected(acc.qqAccountId);
-    await health.tick(acc.qqAccountId);
-    expect(health.info(acc.qqAccountId).state).toBe('online'); // 一次失败不算
+    await health.onConnected(acc.qqAccountId);
+    expect(health.info(acc.qqAccountId).state).toBe('unconfirmed'); // 连上时的探测失败：一次不算掉线，但也不算在线
     now += 5 * MIN;
     health.onEvent(acc.qqAccountId, { post_type: 'message' });
     await health.tick(acc.qqAccountId);
@@ -123,18 +122,22 @@ describe('QqHealth', () => {
     now += MIN;
     await health.tick(acc.qqAccountId);
     expect(health.info(acc.qqAccountId).state).toBe('offline');
-    health.onConnected(acc.qqAccountId);
+    await health.onConnected(acc.qqAccountId);
     expect(health.info(acc.qqAccountId).state).toBe('online');
   });
 
   it('suspects a send failure with 1006514 and probes right away', async () => {
     const { ingest } = services(t.db);
     const acc = await createTestAccount(t.db, ingest);
+    let fail = false;
     const hub = fakeHub(() => {
-      throw new Error('timeout');
+      if (fail) throw new Error('timeout');
+      return { status: 10 };
     });
     const health = new QqHealth(t.db, hub);
-    health.onConnected(acc.qqAccountId);
+    await health.onConnected(acc.qqAccountId);
+    fail = true;
+    hub.calls.length = 0;
     health.onSendError(acc.qqAccountId, 'x.send failed: 发生错误 result 1006514 网络连接异常!');
     expect(health.info(acc.qqAccountId).state).toBe('suspect');
     await expect.poll(() => hub.calls.length).toBe(1);

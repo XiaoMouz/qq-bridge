@@ -221,7 +221,8 @@ export class AdminService {
     const history = this.deps.history();
     const reconciler = this.deps.reconciler?.() ?? null;
     const filling = ids.some((id) => history?.isRunning(id) || reconciler?.isRunning(id));
-    const down = ids.map(healthOf).find((h) => h.state !== 'online');
+    const states = ids.map(healthOf);
+    const down = states.find((h) => h.state !== 'online' && h.state !== 'unconfirmed');
     if (down) {
       const since = down.since ? `${clock(new Date(down.since))} 起` : '';
       return {
@@ -230,6 +231,9 @@ export class AdminService {
         filling,
         recheckSince: null,
       };
+    }
+    if (states.some((h) => h.state === 'unconfirmed')) {
+      return { advice: 'wait', adviceText: '刚连上，正在确认 QQ 是否在线；确认后自动对账、补缺口。', filling, recheckSince: null };
     }
     const holesText = missingSeqs > 0 ? `${chatsWithHoles} 个会话缺 ${missingSeqs} 条` : '';
     if (filling) return { advice: 'wait', adviceText: holesText ? `正在补齐（${holesText}）。` : '正在对账。', filling, recheckSince: null };
