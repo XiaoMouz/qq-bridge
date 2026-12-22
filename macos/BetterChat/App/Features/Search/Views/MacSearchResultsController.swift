@@ -18,6 +18,10 @@ final class MacSearchResultsController: UICollectionViewController {
   var select: ((ResultID?) -> Void)?
   var returnToSearch: (() -> Void)?
   var rowAppeared: ((ResultID) -> Void)?
+  /// 聊天记录预览里的语音共用一个播放器（同时只放一条），离开时停掉；没有缩略图的媒体攒一起向服务端要。
+  private let voice = VoicePlayer()
+  private let requester = MediaRequester()
+  private let touches = MacTouchTracker()
 
   init(session: Session, focusRequest: UUID) {
     self.session = session
@@ -35,19 +39,31 @@ final class MacSearchResultsController: UICollectionViewController {
     collectionView.allowsFocus = true
     collectionView.selectionFollowsFocus = true
     collectionView.remembersLastFocusedIndexPath = true
+    collectionView.addGestureRecognizer(touches)
     let cells = UICollectionView.CellRegistration<UICollectionViewListCell, ResultID> { [weak self] cell, _, id in
       guard let self, let result = results[id] else { return }
       let session = session
       let appeared = rowAppeared
       // 选中状态变化时系统只回调这一行的更新处理，按 isSelected 切换副标题 / 时间的前景层级；
       // 内容变化仍由快照只重配变化的行。
+      let voice = voice, requester = requester
+      let tapped: () -> Void = { [weak self] in self?.activate(id) }
       cell.configurationUpdateHandler = { cell, state in
         cell.contentConfiguration = UIHostingConfiguration {
-          MacSidebarRow(title: result.title, subtitle: result.subtitle, trailing: result.trailing,
-                        avatar: result.avatar, busy: result.busy,
-                        subtitleLines: result.subtitleLines, emphasized: state.isSelected, highlight: result.highlight)
-            .environment(\.session, session)
-            .onAppear { appeared?(id) }
+          VStack(alignment: .leading, spacing: 6) {
+            MacSidebarRow(title: result.title, subtitle: result.subtitle, trailing: result.trailing,
+                          avatar: result.avatar, busy: result.busy,
+                          subtitleLines: result.subtitleLines, emphasized: state.isSelected, highlight: result.highlight)
+            if let message = result.media {
+              // 预览和文字对齐（头像右边），长边 120：侧栏窄，行不能被图撑得太高。
+              SearchResultMedia(message: message, session: session, voice: voice, requester: requester, maxSide: 120)
+                .padding(.leading, result.avatar == nil ? 0 : MacMetrics.rowAvatar + MacMetrics.rowSpacing)
+            }
+          }
+          // 有预览的行：鼠标点击由 SwiftUI 分开处理（点预览看 / 播，点其他地方选中并打开），见 shouldSelectItemAt。
+          .modifier(MacMediaRowTap(enabled: result.media != nil, action: tapped))
+          .environment(\.session, session)
+          .onAppear { appeared?(id) }
         }.margins(.horizontal, MacMetrics.rowHorizontalMargin).margins(.vertical, MacMetrics.rowVerticalMargin)
       }
       cell.setNeedsUpdateConfiguration()
@@ -117,6 +133,7 @@ final class MacSearchResultsController: UICollectionViewController {
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
     resignFirstResponder()
+    voice.stop()
   }
   @objc private func focusSearchField() { resignFirstResponder(); returnToSearch?() }
   @objc private func previousResult() { moveSelection(-1) }
@@ -137,6 +154,13 @@ final class MacSearchResultsController: UICollectionViewController {
     select?(id)
   }
 
+  /// 带媒体预览的行：鼠标 / 触控点下去时不让系统选中（否则点预览也会跳到消息），由行里的 SwiftUI 手势处理；
+  /// 键盘、焦点移动照常选中。
+  override func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
+    guard touches.isTracking, let id = dataSource.itemIdentifier(for: indexPath), results[id]?.media != nil else { return true }
+    return false
+  }
+
   override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
     guard let id = dataSource.itemIdentifier(for: indexPath) else { return }
     selected = id
@@ -147,4 +171,46 @@ final class MacSearchResultsController: UICollectionViewController {
     selected = id
     select?(id)
   }
+}
+
+/// 带媒体预览的结果行：点预览以外的地方选中（打开消息）；预览自己的按钮先拿到点击。
+private struct MacMediaRowTap: ViewModifier {
+  let enabled: Bool
+  let action: () -> Void
+  func body(content: Content) -> some View {
+    if enabled { content.modifier(SearchResultTap(label: "跳到这条消息", action: action)) } else { content }
+  }
+}
+
+/// 只记录「现在有没有一次点击在进行」，从不识别、不拦截触摸（cancelsTouchesInView = false）。
+/// 选中回调发生在这次点击抬起之前，用它区分鼠标点击和键盘选中。
+@MainActor
+final class MacTouchTracker: UIGestureRecognizer {
+  private(set) var isTracking = false
+
+  init() {
+    super.init(target: nil, action: nil)
+    cancelsTouchesInView = false
+    delaysTouchesBegan = false
+    delaysTouchesEnded = false
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    super.touchesBegan(touches, with: event)
+    isTracking = true
+  }
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    super.touchesEnded(touches, with: event)
+    finish()
+  }
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+    super.touchesCancelled(touches, with: event)
+    finish()
+  }
+  override func reset() {
+    super.reset()
+    // 抬起后系统才发 didSelect：晚一拍再清，保证 shouldSelect 读到的是这次点击。
+    Task { @MainActor [weak self] in self?.isTracking = false }
+  }
+  private func finish() { state = .failed }
 }

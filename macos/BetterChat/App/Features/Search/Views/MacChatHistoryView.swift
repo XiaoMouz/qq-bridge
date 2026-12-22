@@ -8,6 +8,9 @@ struct MacChatHistoryView: View {
   @Environment(AppModel.self) private var model
   @State private var viewModel: MacChatHistoryViewModel
   @State private var focusRequest = UUID()
+  /// 结果里的语音共用一个播放器，离开页面时停掉；没有缩略图的媒体攒一起向服务端要。
+  @State private var voice = VoicePlayer()
+  @State private var requester = MediaRequester()
 
   init(session: Session, chatId: Int64) {
     self.session = session
@@ -34,21 +37,25 @@ struct MacChatHistoryView: View {
       Divider()
       List {
         ForEach(viewModel.results, id: \.searchKey) { message in
-          Button {
-            model.openMessage(chatId: viewModel.chatID, seq: message.seq)
-          } label: {
-            VStack(alignment: .leading, spacing: 4) {
-              HStack {
-                Text(senderName(message)).font(.caption.bold())
-                Spacer()
-                Text(Format.chatTime(message.time)).font(.caption2).foregroundStyle(.secondary)
-              }
+          // 点媒体在独立窗口看 / 播语音，点其他地方跳到消息（2026-12-22 用户要求）；
+          // 所以不再整行一个 Button，媒体自己是按钮（MessageBlockAction），行用点按手势。
+          VStack(alignment: .leading, spacing: 4) {
+            HStack {
+              Text(senderName(message)).font(.caption.bold())
+              Spacer()
+              Text(Format.chatTime(message.time)).font(.caption2).foregroundStyle(.secondary)
+            }
+            if !SearchResultMedia.isMediaOnly(message) {
               Text(highlighted(Format.preview(message))).font(.subheadline).lineLimit(4)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 4)
+            if !SearchResultMedia.items(message).isEmpty {
+              SearchResultMedia(message: message, session: session, voice: voice, requester: requester)
+            }
           }
-          .tint(.primary)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.vertical, 4)
+          .modifier(SearchResultTap(label: "跳到这条消息") { model.openMessage(chatId: viewModel.chatID, seq: message.seq) })
+          .help("跳到这条消息")
         }
         if viewModel.next != nil {
           VStack(alignment: .leading, spacing: 8) {
@@ -68,7 +75,7 @@ struct MacChatHistoryView: View {
     .navigationTitle("查找聊天记录")
     .navigationBarTitleDisplayMode(.inline)
     .onAppear { focusRequest = UUID() }
-    .onDisappear { viewModel.cancel() }
+    .onDisappear { viewModel.cancel(); voice.stop() }
   }
 
   @ViewBuilder private var status: some View {

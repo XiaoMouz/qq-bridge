@@ -25,6 +25,9 @@ struct SearchView: View {
   @State private var members: [Qqbridge_V1_PersonHit] = []
   @State private var path = NavigationPath()
   @State private var pager: MessageSearchPager
+  /// 聊天记录结果里的语音共用一个播放器；没有缩略图的媒体攒一起向服务端要。
+  @State private var voice = VoicePlayer()
+  @State private var requester = MediaRequester()
 
   init(session: Session, focusRequest: UUID? = nil) {
     self.session = session
@@ -95,17 +98,21 @@ struct SearchView: View {
         if !pager.results.isEmpty {
           Section("聊天记录") {
             ForEach(pager.results, id: \.searchKey) { m in
-              SearchChatLink(chatId: m.chatID, seq: m.seq, path: $path) {
-                VStack(alignment: .leading, spacing: 4) {
-                  HStack {
-                    Text(chatTitle(m.chatID)).font(.subheadline.bold()).lineLimit(1)
-                    Spacer()
-                    Text(Format.listTime(m.time)).font(.caption).foregroundStyle(.secondary)
-                  }
-                  Text("\(Text(pager.senderName(m) + "：").foregroundStyle(.primary))\(Text(Format.preview(m)).foregroundStyle(.secondary))")
-                    .font(.subheadline).lineLimit(3)
+              // 不用 SearchChatLink 包住整行：点媒体看 / 播，点其他地方才跳到消息（2026-12-22 用户要求）。
+              VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                  Text(chatTitle(m.chatID)).font(.subheadline.bold()).lineLimit(1)
+                  Spacer()
+                  Text(Format.listTime(m.time)).font(.caption).foregroundStyle(.secondary)
+                }
+                Text("\(Text(pager.senderName(m) + "：").foregroundStyle(.primary))\(Text(SearchResultMedia.isMediaOnly(m) ? "" : Format.preview(m)).foregroundStyle(.secondary))")
+                  .font(.subheadline).lineLimit(3)
+                if !SearchResultMedia.items(m).isEmpty {
+                  SearchResultMedia(message: m, session: session, voice: voice, requester: requester)
                 }
               }
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .modifier(SearchResultTap(label: "跳到这条消息") { openResult(m) })
               .onAppear { if m.searchKey == pager.results.last?.searchKey { Task { await pager.loadMore() } } }
             }
             if pager.hasMore || pager.loadingMore {
@@ -223,6 +230,19 @@ struct SearchView: View {
   }
 
   private func search() async { await pager.search(query) }
+
+  /// 打开聊天记录结果所在的那条消息（和 SearchChatLink 带 seq 时一样）。
+  private func openResult(_ m: Qqbridge_V1_Message) {
+    voice.stop()
+    #if targetEnvironment(macCatalyst)
+    model.openMessage(chatId: m.chatID, seq: m.seq)
+    model.pendingChat = m.chatID
+    #else
+    // 不用 openMessage：它会切到消息标签页；这里在搜索自己的导航栈里打开，聊天页出现时收下跳转。
+    model.messageJump = MessageJump(chatId: m.chatID, seq: m.seq)
+    path.append(m.chatID)
+    #endif
+  }
 }
 
 extension Qqbridge_V1_Message {

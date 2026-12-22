@@ -28,6 +28,8 @@ final class MacSidebarSearchViewModel {
     var subtitleLines = 1
     /// 副标题里要高亮的搜索词（聊天记录结果）。
     var highlight: String? = nil
+    /// 带图片 / 视频 / 语音 / 表情的聊天记录：行里显示预览（SearchResultMedia），点预览直接看 / 播。
+    var media: Qqbridge_V1_Message? = nil
   }
   struct Group: Equatable {
     let title: String
@@ -193,11 +195,14 @@ final class MacSidebarSearchViewModel {
     let found = messages.map { message in
       let chat = chats[message.chatID]
       let title = chat?.title ?? "会话"
+      let hasMedia = !SearchResultMedia.items(message).isEmpty
+      // 只有媒体的消息有了预览就不再写「[图片]」，只留发送人。
+      let preview = hasMedia && SearchResultMedia.isMediaOnly(message) ? "" : Format.preview(message)
       return Result(id: .message(MacMessagePresentation.key(message)), title: title,
-                    subtitle: "\(service.senderName(message))：\(Format.preview(message))",
+                    subtitle: "\(service.senderName(message))：\(preview)",
                     trailing: Format.listTime(message.time),
                     avatar: MacAvatar(sha256: chat?.peer?.avatarSha256, title: title, seed: chat?.dialog.peerID ?? message.chatID),
-                    subtitleLines: 3, highlight: term.isEmpty ? nil : term)
+                    subtitleLines: 3, highlight: term.isEmpty ? nil : term, media: hasMedia ? message : nil)
     }
     if !found.isEmpty { groups.append(Group(title: "聊天记录", results: found)) }
     return groups

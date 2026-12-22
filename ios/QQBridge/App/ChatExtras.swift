@@ -55,6 +55,9 @@ private struct ChatSearchList: View {
   @Bindable var state: ChatSearchSession
   @Environment(AppModel.self) private var model
   @State private var searchPresented = false
+  /// 结果里的语音共用一个播放器，离开页面时停掉；没有缩略图的媒体攒一起向服务端要。
+  @State private var voice = VoicePlayer()
+  @State private var requester = MediaRequester()
 
   private var pager: MessageSearchPager { state.pager }
 
@@ -77,7 +80,7 @@ private struct ChatSearchList: View {
       }
     }
     .searchable(text: $state.query, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索这个会话的聊天记录")
-    .onDisappear { searchPresented = false }
+    .onDisappear { searchPresented = false; voice.stop() }
     .onSubmit(of: .search) { Task { await pager.search(state.query) } }
     .onChange(of: state.query) { _, q in
       if q.trimmingCharacters(in: .whitespaces).isEmpty, !pager.filter.allowsEmptyQuery(chatId: chatId) { pager.reset() }
@@ -92,22 +95,27 @@ private struct ChatSearchList: View {
   }
 
   private func resultRow(_ m: Qqbridge_V1_Message) -> some View {
-    Button {
+    // 不再整行是 Button：行按钮会把点媒体也当成跳转。点媒体看 / 播，点其他地方跳到消息（SearchResultTap）。
+    VStack(alignment: .leading, spacing: 4) {
+      HStack {
+        Text(pager.senderName(m)).font(.caption.bold())
+        Spacer()
+        Text(Format.chatTime(m.time)).font(.caption2).foregroundStyle(.secondary)
+      }
+      if !SearchResultMedia.isMediaOnly(m) {
+        Text(highlighted(Format.preview(m))).font(.subheadline).lineLimit(4)
+      }
+      if !SearchResultMedia.items(m).isEmpty {
+        SearchResultMedia(message: m, session: session, voice: voice, requester: requester)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .modifier(SearchResultTap(label: "跳到这条消息") {
       searchPresented = false
       state.current = m.searchKey
       state.navigating = true
       model.openMessage(chatId: chatId, seq: m.seq)
-    } label: {
-      VStack(alignment: .leading, spacing: 4) {
-        HStack {
-          Text(pager.senderName(m)).font(.caption.bold())
-          Spacer()
-          Text(Format.chatTime(m.time)).font(.caption2).foregroundStyle(.secondary)
-        }
-        Text(highlighted(Format.preview(m))).font(.subheadline).lineLimit(4)
-      }
-    }
-    .tint(.primary)
+    })
     .listRowBackground(state.current == m.searchKey ? Color.accentColor.opacity(0.12) : nil)
     .id(m.searchKey)
     .onAppear { if m.searchKey == pager.results.last?.searchKey { Task { await pager.loadMore() } } }
