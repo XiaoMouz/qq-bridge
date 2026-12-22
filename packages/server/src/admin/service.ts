@@ -367,15 +367,26 @@ export class AdminService {
     }
   }
 
-  /** 重新核对 since 之后（默认最近 24 小时），然后对账、补缺口。返回清掉已核对区间的会话数。 */
+  /**
+   * 重新核对 since 之后（默认最近 24 小时），然后对账、补缺口。返回清掉已核对区间的会话数。
+   * since 最早到 30 天前（recheckFrom）：传得太早会清掉深度归档和「QQ 上本来没有」的全部记录，之后每轮都要重拉。
+   */
   async recheckArchive(accountId: number, since: Date | null): Promise<number> {
-    const from = since ?? new Date(Date.now() - 24 * 3600_000);
+    const from = recheckFrom(since, Date.now());
     const ids = await rows<{ id: number }>(this.db, sql`select id from qq_accounts where account_id = ${accountId}`);
     let chats = 0;
     for (const { id } of ids) chats += (await this.deps.history()?.recheck(Number(id), from)) ?? 0;
     await this.fillHolesNow(accountId);
     return chats;
   }
+}
+
+export const RECHECK_MAX_AGE_MS = 30 * 24 * 3600_000;
+
+/** RecheckArchive 实际的起点：没给就是最近 24 小时，最早不超过 30 天前。 */
+export function recheckFrom(since: Date | null, now: number): Date {
+  if (!since) return new Date(now - 24 * 3600_000);
+  return new Date(Math.max(since.getTime(), now - RECHECK_MAX_AGE_MS));
 }
 
 /** 北京时间的「月-日 时:分」（服务端和用户都在 UTC+8）。 */

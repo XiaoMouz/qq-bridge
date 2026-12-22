@@ -187,7 +187,7 @@ message FillHolesNowRequest {}
 message FillHolesNowResponse {}
 
 message RecheckArchiveRequest {
-  // 从这个时间（unix 秒）之后重新核对；0 = 最近 24 小时。
+  // 从这个时间（unix 秒）之后重新核对；0 = 最近 24 小时。早于 30 天前的按 30 天前算。
   int64 since = 1;
 }
 
