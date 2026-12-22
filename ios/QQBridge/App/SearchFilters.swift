@@ -162,25 +162,36 @@ struct SearchFilterBar: View {
       .padding(.horizontal, 16)
       .padding(.vertical, 6)
     }
+    #if targetEnvironment(macCatalyst)
+    // 2026-12-22 用户反馈：Mac 上选了发送者 / 时间点「完成」筛选生效了但弹窗不关。Catalyst 里 .sheet 内的
+    // 环境 dismiss 关不掉（和群文件、存储引用页同一个问题，lessons L7），改用窗口级呈现，由这里清掉 picking 收起。
+    .background { MacFormPresenter(item: $picking) { which in sheet(which) } }
+    #else
     .sheet(item: $picking) { which in sheet(which) }
+    #endif
   }
 
   @ViewBuilder private func sheet(_ which: Sheet) -> some View {
+    // 完成 / 取消都由所有者收起（清 picking），不只靠弹窗里的环境 dismiss。
+    let close = { picking = nil }
     switch which {
     case .people:
-      SearchPeoplePicker(session: session, scope: scope, mode: filter.peopleMode, selected: filter.people) { mode, people in
+      SearchPeoplePicker(session: session, scope: scope, mode: filter.peopleMode, selected: filter.people, onCancel: close) { mode, people in
         filter.peopleMode = mode
         filter.people = people
+        close()
       }
     case .chats:
-      SearchChatsPicker(session: session, mode: filter.chatsMode, selected: filter.chats) { mode, chats in
+      SearchChatsPicker(session: session, mode: filter.chatsMode, selected: filter.chats, onCancel: close) { mode, chats in
         filter.chatsMode = mode
         filter.chats = chats
+        close()
       }
     case .date:
-      SearchDatePicker(since: filter.since, until: filter.until) { since, until in
+      SearchDatePicker(since: filter.since, until: filter.until, onCancel: close) { since, until in
         filter.since = since
         filter.until = until
+        close()
       }
     }
   }
@@ -244,6 +255,8 @@ struct SearchPeoplePicker: View {
   let scope: SearchFilterScope
   @State var mode: MessageSearchFilter.Mode
   @State var selected: [SearchPerson]
+  /// 取消：所有者收起（Mac 上环境 dismiss 关不掉窗口级弹窗）；nil 时用环境 dismiss。
+  var onCancel: (() -> Void)? = nil
   let onDone: (MessageSearchFilter.Mode, [SearchPerson]) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var candidates: [SearchPerson] = []
@@ -259,11 +272,12 @@ struct SearchPeoplePicker: View {
   @State private var groupId: Int64?
 
   init(session: Session, scope: SearchFilterScope, mode: MessageSearchFilter.Mode, selected: [SearchPerson],
-       onDone: @escaping (MessageSearchFilter.Mode, [SearchPerson]) -> Void) {
+       onCancel: (() -> Void)? = nil, onDone: @escaping (MessageSearchFilter.Mode, [SearchPerson]) -> Void) {
     self.session = session
     self.scope = scope
     _mode = State(initialValue: mode)
     _selected = State(initialValue: selected)
+    self.onCancel = onCancel
     self.onDone = onDone
   }
 
@@ -308,14 +322,18 @@ struct SearchPeoplePicker: View {
       .navigationTitle("发送者")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+        ToolbarItem(placement: .cancellationAction) { Button("取消") { cancel() } }
         ToolbarItem(placement: .confirmationAction) {
-          Button("完成") { onDone(mode, selected); dismiss() }
+          Button("完成") { onDone(mode, selected); if onCancel == nil { dismiss() } }
         }
       }
     }
     .task { await load() }
     .task(id: query) { await searchRemote() }
+  }
+
+  private func cancel() {
+    if let onCancel { onCancel() } else { dismiss() }
   }
 
   private func searchRemote() async {
@@ -391,16 +409,18 @@ struct SearchChatsPicker: View {
   let session: Session
   @State var mode: MessageSearchFilter.Mode
   @State var selected: [SearchChat]
+  var onCancel: (() -> Void)? = nil
   let onDone: (MessageSearchFilter.Mode, [SearchChat]) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var dialogs: [DialogItem] = []
   @State private var query = ""
 
   init(session: Session, mode: MessageSearchFilter.Mode, selected: [SearchChat],
-       onDone: @escaping (MessageSearchFilter.Mode, [SearchChat]) -> Void) {
+       onCancel: (() -> Void)? = nil, onDone: @escaping (MessageSearchFilter.Mode, [SearchChat]) -> Void) {
     self.session = session
     _mode = State(initialValue: mode)
     _selected = State(initialValue: selected)
+    self.onCancel = onCancel
     self.onDone = onDone
   }
 
@@ -445,8 +465,8 @@ struct SearchChatsPicker: View {
       .navigationTitle("会话")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-        ToolbarItem(placement: .confirmationAction) { Button("完成") { onDone(mode, selected); dismiss() } }
+        ToolbarItem(placement: .cancellationAction) { Button("取消") { if let onCancel { onCancel() } else { dismiss() } } }
+        ToolbarItem(placement: .confirmationAction) { Button("完成") { onDone(mode, selected); if onCancel == nil { dismiss() } } }
       }
     }
     .task { dialogs = (try? session.store.dialogItems(limit: 5000)) ?? [] }
@@ -469,6 +489,7 @@ struct SearchChatsPicker: View {
 // MARK: - 时间范围
 
 struct SearchDatePicker: View {
+  var onCancel: (() -> Void)? = nil
   let onDone: (Date?, Date?) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var since: Date
@@ -476,7 +497,8 @@ struct SearchDatePicker: View {
   @State private var hasSince: Bool
   @State private var hasUntil: Bool
 
-  init(since: Date?, until: Date?, onDone: @escaping (Date?, Date?) -> Void) {
+  init(since: Date?, until: Date?, onCancel: (() -> Void)? = nil, onDone: @escaping (Date?, Date?) -> Void) {
+    self.onCancel = onCancel
     self.onDone = onDone
     let today = Calendar.current.startOfDay(for: Date())
     _since = State(initialValue: since ?? Calendar.current.date(byAdding: .day, value: -6, to: today)!)
@@ -505,18 +527,24 @@ struct SearchDatePicker: View {
           if hasUntil { DatePicker("结束", selection: $until, in: since..., displayedComponents: .date).datePickerStyle(.graphical) }
         }
         if hasSince || hasUntil {
-          Section { Button("不限时间", role: .destructive) { onDone(nil, nil); dismiss() } }
+          Section { Button("不限时间", role: .destructive) { finish(nil, nil) } }
         }
       }
       .navigationTitle("时间")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+        ToolbarItem(placement: .cancellationAction) { Button("取消") { if let onCancel { onCancel() } else { dismiss() } } }
         ToolbarItem(placement: .confirmationAction) {
-          Button("完成") { onDone(hasSince ? since : nil, hasUntil ? until : nil); dismiss() }
+          Button("完成") { finish(hasSince ? since : nil, hasUntil ? until : nil) }
         }
       }
     }
+  }
+
+  /// 交回结果；有所有者收起（onCancel 不为 nil，onDone 里会清掉呈现状态）时不再调环境 dismiss。
+  private func finish(_ since: Date?, _ until: Date?) {
+    onDone(since, until)
+    if onCancel == nil { dismiss() }
   }
 
   private func apply(_ p: Preset) {
@@ -529,7 +557,6 @@ struct SearchDatePicker: View {
     case .month: start = calendar.date(byAdding: .day, value: -29, to: today)!
     case .year: start = calendar.date(from: calendar.dateComponents([.year], from: today))!
     }
-    onDone(start, today)
-    dismiss()
+    finish(start, today)
   }
 }
