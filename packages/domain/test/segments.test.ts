@@ -24,18 +24,6 @@ describe('segments', () => {
     expect(messageFlags([{ type: 'mention', userId: 1 }], SELF) & MessageFlag.mentionsMe).toBe(0);
   });
 
-  it('marks stickers, market faces, super faces and face-only messages as sticker', () => {
-    const sticker = (segs: Segment[]) => (messageFlags(segs, SELF) & MessageFlag.sticker) !== 0;
-    expect(sticker([{ type: 'image', media: { ord: 0, state: 'pending' }, subType: 'sticker' }])).toBe(true);
-    expect(messageFlags([{ type: 'image', media: { ord: 0, state: 'pending' }, subType: 'sticker' }], SELF) & MessageFlag.photo).toBe(0);
-    expect(sticker([{ type: 'market_face', emojiId: 'abc' }])).toBe(true);
-    expect(sticker([{ type: 'face', faceId: '474', isLarge: true }])).toBe(true);
-    expect(sticker([{ type: 'reply', seq: 1 }, { type: 'face', faceId: '5' }, { type: 'text', text: ' ' }, { type: 'face', faceId: '6' }])).toBe(true);
-    expect(sticker([{ type: 'text', text: '哈哈' }, { type: 'face', faceId: '5' }])).toBe(false);
-    expect(sticker([{ type: 'text', text: '没有表情' }])).toBe(false);
-    expect(sticker([{ type: 'image', media: { ord: 0, state: 'pending' } }])).toBe(false);
-  });
-
   it('renders searchable plain text with placeholders', () => {
     expect(plainText(segments)).toBe('@我 看看 https://example.com[图片][文件] a.pdf');
   });

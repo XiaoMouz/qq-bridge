@@ -239,13 +239,6 @@
       "when": 1794950000000,
       "tag": "0033_phone_auto_off",
       "breakpoints": true
-    },
-    {
-      "idx": 34,
-      "version": "7",
-      "when": 1795000000000,
-      "tag": "0034_sticker_flag",
-      "breakpoints": true
     }
   ]
 }

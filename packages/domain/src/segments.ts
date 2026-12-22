@@ -16,29 +16,10 @@ export const MessageFlag = {
 
 const URL_PATTERN = /https?:\/\/[^\s]+/i;
 
-/**
- * 整条只有小黄脸（可带回复、空白）：客户端放大显示成表情（MessageRow 的 jumboFaces），搜索的「表情」类型也算它。
- * 2026-12-22 用户反馈类型筛选里没有表情；夹在文字中间的小黄脸不算，否则一大半聊天都会被筛进来。
- */
-function onlyFaces(segments: readonly Segment[]): boolean {
-  let faces = 0;
-  for (const seg of segments) {
-    if (seg.type === 'face') faces++;
-    else if (seg.type === 'reply') continue;
-    else if (seg.type === 'text' && seg.text.trim() === '') continue;
-    else return false;
-  }
-  return faces > 0;
-}
-
 export function messageFlags(segments: readonly Segment[], selfUin: number): number {
-  let flags = onlyFaces(segments) ? MessageFlag.sticker : 0;
+  let flags = 0;
   for (const seg of segments) {
     switch (seg.type) {
-      case 'face':
-        // 超级表情（faceType 3 / 4，会动的大表情）单独算表情；夹在文字里的小黄脸不算（见 onlyFaces）。
-        if (seg.isLarge) flags |= MessageFlag.sticker;
-        break;
       case 'image':
         flags |= seg.subType === 'sticker' ? MessageFlag.sticker : MessageFlag.photo;
         break;
