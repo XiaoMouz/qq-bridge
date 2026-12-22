@@ -234,6 +234,7 @@ export async function startServer(config: Config, opts: { mediaSource?: MediaSou
   fetcher =
     config.MEDIA_FETCH_CONCURRENCY > 0
       ? new MediaFetcher(db, deps.media, deps.ingest, opts.mediaSource ?? upstream?.mediaSource ?? new StoredUrlSource(), {
+          imageIpv4Only: config.QQ_IMAGE_IPV4_ONLY,
           concurrency: config.MEDIA_FETCH_CONCURRENCY,
           defaultMaxBytes: config.MEDIA_AUTO_FETCH_MAX_BYTES,
           priorityChatIds: () => deps.activeChats.chatIds(),

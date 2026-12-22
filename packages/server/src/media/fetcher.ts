@@ -5,6 +5,7 @@
 import { Readable } from 'node:stream';
 import { resolveScoped, type PolicyRecord, type Scene } from '@qqbridge/domain';
 import { sql } from 'drizzle-orm';
+import { Agent, fetch as directFetch } from 'undici';
 import type { Logger } from 'pino';
 import { maybeOne, rows, toDate, type Db } from '../db/client.ts';
 import { sqlList } from '../sync/rows.ts';
@@ -16,6 +17,7 @@ import { moovAfterMdat, type LiveDownloads } from './live.ts';
 import type { MediaProcessor } from './processing.ts';
 
 export interface FetcherOptions {
+  imageIpv4Only?: boolean;
   concurrency?: number;
   pollMs?: number;
   httpTimeoutMs?: number;
@@ -51,12 +53,13 @@ const GONE_STATUSES = new Set([400, 401, 403, 404, 410]);
 export type RehydrateResult = 'restored' | 'unavailable' | 'expired';
 
 export class MediaFetcher {
+  private readonly imageAgent: Agent | undefined;
   private running = false;
   private stopped = false;
   private readonly rehydrating = new Map<string, Promise<RehydrateResult>>();
   private loop: Promise<void> | null = null;
   private wake: (() => void) | null = null;
-  private readonly opts: Required<Omit<FetcherOptions, 'logger' | 'priorityChatIds' | 'live'>> &
+  private readonly opts: Required<Omit<FetcherOptions, 'imageIpv4Only' | 'logger' | 'priorityChatIds' | 'live'>> &
     Pick<FetcherOptions, 'logger' | 'priorityChatIds' | 'live'>;
 
   constructor(
@@ -67,6 +70,7 @@ export class MediaFetcher {
     opts: FetcherOptions = {},
     private readonly processor: MediaProcessor | null = null,
   ) {
+    this.imageAgent = opts.imageIpv4Only ? new Agent({ connect: { family: 4 } }) : undefined;
     this.opts = {
       concurrency: opts.concurrency ?? 3,
       pollMs: opts.pollMs ?? 2000,
@@ -150,6 +154,7 @@ export class MediaFetcher {
     this.stopped = true;
     this.poke();
     await this.loop;
+    await this.imageAgent?.close();
   }
 
   private sleep(ms: number): Promise<void> {
@@ -324,6 +329,13 @@ export class MediaFetcher {
     );
   }
 
+  private fetchUrl(url: string, headers: Record<string, string>, signal: AbortSignal) {
+    if (this.imageAgent && new URL(url).origin === 'https://multimedia.nt.qq.com.cn') {
+      return directFetch(url, { headers, signal, dispatcher: this.imageAgent });
+    }
+    return fetch(url, { headers, signal });
+  }
+
   private async download(
     url: string,
     headers: Record<string, string> | undefined,
@@ -336,9 +348,9 @@ export class MediaFetcher {
     const controller = new AbortController();
     const stall = setTimeout(() => controller.abort(new Error('download stalled')), this.opts.httpTimeoutMs);
     try {
-      let response: Response;
+      let response: Awaited<ReturnType<MediaFetcher['fetchUrl']>>;
       try {
-        response = await fetch(url, { headers: headers ?? {}, signal: controller.signal });
+        response = await this.fetchUrl(url, headers ?? {}, controller.signal);
       } catch (error) {
         return { kind: 'error', error: error instanceof Error ? error.message : String(error) };
       }
@@ -376,7 +388,7 @@ export class MediaFetcher {
         live.startTail(from);
         const logger = this.opts.logger;
         void (async () => {
-          const res = await fetch(url, { headers: { ...(headers ?? {}), range: `bytes=${from}-` }, signal: controller.signal });
+          const res = await this.fetchUrl(url, { ...(headers ?? {}), range: `bytes=${from}-` }, controller.signal);
           logger?.info({ refId: ref.id, from, total, status: res.status }, 'live video: fetching moov at the end first');
           if (res.status !== 206 || !res.body) {
             await res.body?.cancel();

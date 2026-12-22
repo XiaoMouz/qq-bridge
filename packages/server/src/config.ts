@@ -17,6 +17,7 @@ const ConfigSchema = z.object({
   MEDIA_URL_SECRET: z.string().min(32),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   /** 同时下载的媒体数。0 = 不启动下载任务。 */
+  QQ_IMAGE_IPV4_ONLY: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   MEDIA_FETCH_CONCURRENCY: z.coerce.number().int().min(0).max(32).default(3),
   /** 没有配置存储策略时的自动下载大小上限（字节）。 */
   MEDIA_AUTO_FETCH_MAX_BYTES: z.coerce.number().int().positive().default(200 * 1024 * 1024),
