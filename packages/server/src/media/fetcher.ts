@@ -49,6 +49,28 @@ type DownloadResult =
  */
 const GONE_STATUSES = new Set([400, 401, 403, 404, 410]);
 
+/**
+ * QQ_IMAGE_IPV4_ONLY 时走 IPv4 直连的 QQ 图片 CDN：NT 新链接（multimedia.nt.qq.com.cn），
+ * 旧版链接（gchat.qpic.cn 群图、c2cpicdw.qpic.cn 私聊图，见 source.ts qqThumbUrl 的 gchatpic_new），
+ * 以及表情、群相册、公告配图（p.qpic.cn、gdynamic.qpic.cn）。http、https 都算；只决定用哪个连接，不放开新的目标地址。
+ */
+export const QQ_IMAGE_HOSTS: ReadonlySet<string> = new Set([
+  'multimedia.nt.qq.com.cn',
+  'gchat.qpic.cn',
+  'c2cpicdw.qpic.cn',
+  'p.qpic.cn',
+  'gdynamic.qpic.cn',
+]);
+
+export function isQqImageUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return (u.protocol === 'https:' || u.protocol === 'http:') && QQ_IMAGE_HOSTS.has(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 /** 重新取回的结果：restored = 已从 QQ 拿回并放进热存储；unavailable = QQ 暂时不在线；expired = QQ 那边也拿不到了。 */
 export type RehydrateResult = 'restored' | 'unavailable' | 'expired';
 
@@ -330,7 +352,7 @@ export class MediaFetcher {
   }
 
   private fetchUrl(url: string, headers: Record<string, string>, signal: AbortSignal) {
-    if (this.imageAgent && new URL(url).origin === 'https://multimedia.nt.qq.com.cn') {
+    if (this.imageAgent && isQqImageUrl(url)) {
       return directFetch(url, { headers, signal, dispatcher: this.imageAgent });
     }
     return fetch(url, { headers, signal });
