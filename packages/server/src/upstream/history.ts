@@ -136,23 +136,36 @@ export class HoleFiller {
    * 下一轮补缺口会重新拉。只清已核对标记，不删消息。返回涉及的会话数。
    */
   async recheck(qqAccountId: number, since: Date): Promise<number> {
-    const changed = await rows<{ id: number }>(
+    // 先只读地算出每个会话的起点，再逐个会话更新：原来一条 UPDATE … FROM (max(seq) 子查询)，
+    // max(seq) 要把 since 之前的历史整段扫完（大群接近全表），期间命中的 chats 行一直被锁，实时入库要等（2026-12-22 评审）。
+    // 「since 之前最后一条」按时间倒序取一条，直接走 messages_chat_time_idx；备份导入的负数 seq 不算。
+    const lowers = await rows<{ id: number; lower: number | null }>(
       this.db,
-      sql`update chats c set verified_ranges = c.verified_ranges - int8multirange(int8range(b.lower, null))
-            from (
-              select c2.id,
-                     coalesce((select max(m.seq) + 1 from messages m where m.chat_id = c2.id and m.time < ${since}),
-                              (select min(m.seq) from messages m where m.chat_id = c2.id and m.time >= ${since})) as lower
-                from chats c2
-               where c2.qq_account_id = ${qqAccountId}
-                 and exists (select 1 from messages m where m.chat_id = c2.id and m.time >= ${since})
-            ) b
-           where c.id = b.id and b.lower is not null
-             and c.verified_ranges && int8multirange(int8range(b.lower, null))
-          returning c.id`,
+      sql`select c.id,
+                 coalesce((select m.seq + 1 from messages m
+                            where m.chat_id = c.id and m.time < ${since} and m.seq > 0
+                            order by m.time desc limit 1),
+                          (select m.seq from messages m
+                            where m.chat_id = c.id and m.time >= ${since} and m.seq > 0
+                            order by m.time limit 1)) as lower
+            from chats c
+           where c.qq_account_id = ${qqAccountId}
+             and exists (select 1 from messages m where m.chat_id = c.id and m.time >= ${since})`,
     );
-    for (const { id } of changed) this.holeCache.delete(id);
-    return changed.length;
+    let changed = 0;
+    for (const { id, lower } of lowers) {
+      if (lower === null) continue;
+      const row = await maybeOne(
+        this.db,
+        sql`update chats set verified_ranges = verified_ranges - int8multirange(int8range(${lower}, null))
+             where id = ${id} and verified_ranges && int8multirange(int8range(${lower}, null))
+            returning id`,
+      );
+      if (!row) continue;
+      this.holeCache.delete(id);
+      changed += 1;
+    }
+    return changed;
   }
 
   async fillHoles(qqAccountId: number): Promise<FillReport> {
