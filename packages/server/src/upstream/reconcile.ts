@@ -23,6 +23,11 @@ export interface ReconcileOptions {
   startDelayMs?: number;
   /** 一轮对账结束（成功或失败）后调用：接着补缺口。 */
   onFinished?: (qqAccountId: number) => void;
+  /**
+   * QQ 是否真的在线（QqHealth.canBackfill）。不在线时整轮跳过（恢复在线时会再安排）：那时 QQ 给的只是本地缓存，
+   * 「立即补齐」或恢复后 3 秒内又掉线时安排的对账，不能把这时看到的最新一条记成「已处理」。
+   */
+  canBackfill?: (qqAccountId: number) => boolean;
   logger?: Logger;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -65,7 +70,8 @@ interface RecentContact {
 
 export class Reconciler {
   private readonly running = new Map<number, Promise<ReconcileReport>>();
-  private readonly o: Required<Omit<ReconcileOptions, 'logger' | 'onFinished'>> & Pick<ReconcileOptions, 'logger' | 'onFinished'>;
+  private readonly o: Required<Omit<ReconcileOptions, 'logger' | 'onFinished' | 'canBackfill'>> &
+    Pick<ReconcileOptions, 'logger' | 'onFinished' | 'canBackfill'>;
   /** 正在跑时又被安排的：跑完再来一次（连上后的第二轮不能因为第一轮还没完就丢了）。 */
   private readonly again = new Map<number, ReconcileRunOptions>();
   /**
@@ -131,6 +137,10 @@ export class Reconciler {
     for (const key of this.handledLatest.keys()) if (key.startsWith(`${qqAccountId}:`)) this.handledLatest.delete(key);
   }
 
+  private online(qqAccountId: number): boolean {
+    return this.o.canBackfill ? this.o.canBackfill(qqAccountId) : true;
+  }
+
   isRunning(qqAccountId: number): boolean {
     return this.running.has(qqAccountId);
   }
@@ -140,6 +150,10 @@ export class Reconciler {
   }
 
   async run(qqAccountId: number, opts: Pick<ReconcileRunOptions, 'skipRecentMs'> = {}): Promise<ReconcileReport> {
+    if (!this.online(qqAccountId)) {
+      this.o.logger?.info({ qqAccountId }, 'upstream reconcile skipped: QQ is not confirmed online');
+      return { contacts: 0, warmedChats: 0, gapFilledChats: 0, messages: 0, errors: 0 };
+    }
     const { uin: selfUin } = await one<{ uin: number }>(this.db, sql`select uin from qq_accounts where id = ${qqAccountId}`);
     const contacts = await this.hub.call<RecentContact[]>(qqAccountId, 'x.recent_contacts', { count: this.o.recentCount });
     const report: ReconcileReport = { contacts: contacts.length, warmedChats: 0, gapFilledChats: 0, messages: 0, errors: 0 };
@@ -192,7 +206,8 @@ export class Reconciler {
     if (!target) return { kind, messages: 1 };
     // 超出 maxGapFill 的部分会留下缺口，由缺口补齐（HoleFiller）接着补。
     const result = await this.history.fetchOlder(target, latestSeq - 1, stopAt, budget - 1);
-    this.handledLatest.set(memoKey, latestSeq);
+    // 拉的过程中掉线了：这次看到的可能只是本地缓存，不记，下一轮再来。
+    if (this.online(qqAccountId)) this.handledLatest.set(memoKey, latestSeq);
     const fetched = 1 + result.messages;
     return { kind, messages: fetched };
   }

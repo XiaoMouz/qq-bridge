@@ -65,6 +65,7 @@ export function createUpstream(
   const reconciler = new Reconciler(db, hub, inbox, history, {
     warmMessages: config.warmMessages,
     logger: log,
+    canBackfill: (qqAccountId) => health.canBackfill(qqAccountId),
     onFinished: (qqAccountId) => history.schedule(qqAccountId),
   });
   const mediaSource = new NapcatMediaSource(db, hub);
