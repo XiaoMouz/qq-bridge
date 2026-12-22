@@ -94,6 +94,7 @@ export function createUpstream(
     // 连上不等于 QQ 在线（服务端重启、插件重连时 QQ 可能早已静默失效）：先记为未确认并马上探测，
     // 探测成功 → 在线 → onChange → onRecovered 才对账。探测失败就一直不对账，直到恢复。
     justConnected.add(info.qqAccountId);
+    reconciler.forget(info.qqAccountId);
     void health.onConnected(info.qqAccountId);
   };
   let lastLogged = 0;

@@ -125,4 +125,25 @@ describe('Reconciler', () => {
     expect(qq.calls.filter((c) => c.action === 'x.recent_contacts')).toHaveLength(2);
     expect(finished).toEqual([acc.qqAccountId]); // 补缺口只在最后一轮之后安排一次
   });
+
+  it('merges queued runs so a full pass is not replaced by a scheduled one that skips recent chats', async () => {
+    const { ingest } = services(t.db);
+    const acc = await createTestAccount(t.db, ingest);
+    const qq = new FakeQq(acc.uin);
+    qq.chat(2, '700040', 3, () => '20002');
+    const inbox = new InboxProcessor(t.db, ingest);
+    const history = new HoleFiller(t.db, qq, inbox, null, { sleep: async () => {} });
+    const reconciler = new Reconciler(t.db, qq, inbox, history, { sleep: async () => {} });
+    const runs: unknown[] = [];
+    const run = reconciler.run.bind(reconciler);
+    reconciler.run = async (id, opts) => {
+      runs.push(opts);
+      return run(id, opts);
+    };
+    reconciler.schedule(acc.qqAccountId);
+    reconciler.schedule(acc.qqAccountId, { delayMs: 0 }); // 完整的一轮
+    reconciler.schedule(acc.qqAccountId, { delayMs: 0, skipRecentMs: 120_000 }); // 定时的一轮
+    await reconciler.idle();
+    expect(runs).toEqual([{}, {}]);
+  });
 });

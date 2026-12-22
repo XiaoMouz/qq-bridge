@@ -68,6 +68,13 @@ export class Reconciler {
   private readonly o: Required<Omit<ReconcileOptions, 'logger' | 'onFinished'>> & Pick<ReconcileOptions, 'logger' | 'onFinished'>;
   /** 正在跑时又被安排的：跑完再来一次（连上后的第二轮不能因为第一轮还没完就丢了）。 */
   private readonly again = new Map<number, ReconcileRunOptions>();
+  /**
+   * 每个会话上次补到的 QQ 最新 seq（键：QQ 号:场景:对方）。最新一条入库结果是 ignored、或 top_seq 因别的原因没推进时，
+   * 下一轮 known < latestSeq 仍成立，会每 10 分钟把同一段再拉一遍（约 20 次请求，风控）。QQ 最新一条没变就不再拉。
+   * 按现在的 mapRawMessage，能走到这里的最新一条不会被 ignore（缺场景 / seq / 对方的已在前面过滤），这里是兜底。
+   * 只在内存里；插件重连（forget）后重新来。
+   */
+  private readonly handledLatest = new Map<string, number>();
 
   constructor(
     private readonly db: Db,
@@ -119,6 +126,11 @@ export class Reconciler {
     this.running.set(qqAccountId, run);
   }
 
+  /** 插件重新连上：忘掉上次补到哪（重新登录后 QQ 能给的可能不一样了）。 */
+  forget(qqAccountId: number): void {
+    for (const key of this.handledLatest.keys()) if (key.startsWith(`${qqAccountId}:`)) this.handledLatest.delete(key);
+  }
+
   isRunning(qqAccountId: number): boolean {
     return this.running.has(qqAccountId);
   }
@@ -164,6 +176,8 @@ export class Reconciler {
     );
     const known = chat?.top_seq ?? null;
     if (known !== null && known >= latestSeq) return null;
+    const memoKey = `${qqAccountId}:${scene}:${peerId}`;
+    if (known !== null && this.handledLatest.get(memoKey) === latestSeq) return null;
     const kind = known === null ? 'warmed' : 'filled';
     const stopAt = known ?? 0;
     const budget = known === null ? this.o.warmMessages : Math.min(latestSeq - known, this.o.maxGapFill);
@@ -178,6 +192,7 @@ export class Reconciler {
     if (!target) return { kind, messages: 1 };
     // 超出 maxGapFill 的部分会留下缺口，由缺口补齐（HoleFiller）接着补。
     const result = await this.history.fetchOlder(target, latestSeq - 1, stopAt, budget - 1);
+    this.handledLatest.set(memoKey, latestSeq);
     const fetched = 1 + result.messages;
     return { kind, messages: fetched };
   }
