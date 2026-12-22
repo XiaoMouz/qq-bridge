@@ -210,3 +210,16 @@ describe('QqHealth: 静默判出的掉线', () => {
     expect(s.health.info(QQ).reason).toContain('连续 2 次');
   });
 });
+
+describe('QqHealth: onChange 带原因类别', () => {
+  it('进入掉线时给出 cause，previous 带上一状态的 cause', async () => {
+    const seen: [string, unknown, unknown][] = [];
+    const s = setup({ onChange: (_id, info, previous) => seen.push([info.state, info.cause, previous.cause]) });
+    await s.health.onConnected(QQ);
+    s.health.onEvent(QQ, { post_type: 'notice', notice_type: 'bot_offline' });
+    expect(seen).toEqual([
+      ['online', null, 'connect'], // 新账号本来就是未确认，不另通知
+      ['offline', 'kicked', null],
+    ]);
+  });
+});

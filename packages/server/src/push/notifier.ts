@@ -503,19 +503,37 @@ export class PushNotifier {
 }
 
 /**
- * 「QQ 已掉线」推送限频：同一个 QQ 号一小时最多推一次。探测失败 / 成功交替、静默与事件交替时状态可能几分钟翻一次，
+ * 「QQ 已掉线」推送限频：同一个 QQ 号、同一类原因一小时最多推一次。探测失败 / 成功交替、静默与事件交替时状态可能几分钟翻一次，
  * 每次都推会一直响铃（collapseId 只替换卡片，不防提醒）。只记在内存里：服务端重启后的第一次照推。
+ * 不受限的情况：
+ * - 被踢（kicked）：确定掉了，必须提醒；
+ * - 原因和上次推的不同（例如先静默误报、半小时后真被踢）；
+ * - 上次推过之后又稳定在线了 stableOnlineMs（online 记下时间）：这是新的一次掉线，不是来回翻。
+ *   不在确认在线那一刻就清掉：探测失败两次 → 掉线、成功一次 → 在线，会每几分钟推一次。
  */
 export class OfflineNoticeLimiter {
-  private readonly last = new Map<number, number>();
+  private readonly last = new Map<number, { at: number; cause: string | null }>();
+  private readonly onlineSince = new Map<number, number>();
 
-  constructor(private readonly intervalMs = 3600_000) {}
+  constructor(
+    private readonly intervalMs = 3600_000,
+    private readonly stableOnlineMs = 10 * 60_000,
+  ) {}
 
-  /** 现在该不该推；该推就记下这次。 */
-  take(qqAccountId: number, now = Date.now()): boolean {
-    const at = this.last.get(qqAccountId);
-    if (at !== undefined && now - at < this.intervalMs) return false;
-    this.last.set(qqAccountId, now);
-    return true;
+  /** QQ 确认在线（进入 online）。 */
+  online(qqAccountId: number, now = Date.now()): void {
+    this.onlineSince.set(qqAccountId, now);
+  }
+
+  /** 进入掉线：现在该不该推；该推就记下这次。 */
+  take(qqAccountId: number, cause: string | null | undefined, now = Date.now()): boolean {
+    const c = cause ?? null;
+    const last = this.last.get(qqAccountId);
+    const onlineAt = this.onlineSince.get(qqAccountId);
+    this.onlineSince.delete(qqAccountId);
+    const stable = last !== undefined && onlineAt !== undefined && onlineAt > last.at && now - onlineAt >= this.stableOnlineMs;
+    const allowed = !last || c === 'kicked' || c !== last.cause || stable || now - last.at >= this.intervalMs;
+    if (allowed) this.last.set(qqAccountId, { at: now, cause: c });
+    return allowed;
   }
 }

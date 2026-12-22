@@ -27,12 +27,17 @@ export type QqHealthState = 'online' | 'unconfirmed' | 'suspect' | 'offline';
 /** 刚连上、还没探测成功时给人看的原因。 */
 export const UNCONFIRMED_REASON = '刚连上，正在确认 QQ 是否在线';
 
+/** 疑似 / 掉线 / 未确认是因为什么：恢复条件不同。connect = 刚连上，等第一次探测成功。 */
+export type QqHealthCause = 'silence' | 'probe' | 'kicked' | 'send' | 'connect';
+
 export interface QqHealthInfo {
   state: QqHealthState;
   /** 给人看的原因（中文）；在线时为空。 */
   reason: string;
   /** 进入当前状态的时间（ms）。 */
   since: number;
+  /** 原因的类别（onChange 里给推送限频用）；在线时为空。 */
+  cause?: QqHealthCause | null;
 }
 
 export interface QqHealthOptions {
@@ -61,8 +66,7 @@ interface AccountHealth extends QqHealthInfo {
   probeFailures: number;
   /** 连续探测成功的次数（探测失败时清零）。 */
   probeSuccesses: number;
-  /** 疑似 / 掉线 / 未确认是因为什么：恢复条件不同。connect = 刚连上，等第一次探测成功。 */
-  cause: 'silence' | 'probe' | 'kicked' | 'send' | 'connect' | null;
+  cause: QqHealthCause | null;
   /** 探测正常、已经从静默掉线降回疑似的那段静默（记下当时的 lastEventAt）：收到新事件之前不再升级成掉线。 */
   silenceCleared: number | null;
   /** 这次不在线从什么时候算起（最后一次正常收到事件）。 */
@@ -291,7 +295,7 @@ export class QqHealth {
 
   private set(qqAccountId: number, state: QqHealthState, reason: string, cause: AccountHealth['cause']): void {
     const a = this.account(qqAccountId);
-    const previous = { state: a.state, reason: a.reason, since: a.since };
+    const previous = { state: a.state, reason: a.reason, since: a.since, cause: a.cause };
     a.cause = cause;
     if (a.state === state && a.reason === reason) return;
     a.reason = reason;
@@ -306,7 +310,7 @@ export class QqHealth {
       a.since = this.o.now();
       this.o.logger?.info({ qqAccountId, state, reason, from: previous.state }, 'qq health changed');
     }
-    this.o.onChange?.(qqAccountId, { state: a.state, reason: a.reason, since: a.since }, previous);
+    this.o.onChange?.(qqAccountId, { state: a.state, reason: a.reason, since: a.since, cause: a.cause }, previous);
   }
 }
 

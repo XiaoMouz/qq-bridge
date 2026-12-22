@@ -207,9 +207,10 @@ export async function startServer(config: Config, opts: { mediaSource?: MediaSou
     deps.ingest.onRead = (event) => notifier.onRead(event);
     const offlineNotices = new OfflineNoticeLimiter();
     deps.onQqHealthChange = (qqAccountId, info, previous) => {
-      // 只在真正判为掉线时推（疑似掉线只在状态页显示）；同一个 QQ 号一小时最多一次（状态来回翻时不一直响）。
+      // 只在真正判为掉线时推（疑似掉线只在状态页显示）；限频见 OfflineNoticeLimiter（被踢、换了原因、稳定在线过之后不受限）。
+      if (info.state === 'online') offlineNotices.online(qqAccountId);
       if (info.state !== 'offline' || previous.state === 'offline') return;
-      if (!offlineNotices.take(qqAccountId)) return;
+      if (!offlineNotices.take(qqAccountId, info.cause)) return;
       void notifier.notifyQqOffline(qqAccountId, info.reason).catch((error: unknown) => deps.logger.warn({ err: error }, 'qq offline notice failed'));
     };
     deps.onPhoneNotificationsOff = (accountId, exceptDeviceId) => {
