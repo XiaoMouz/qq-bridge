@@ -25,6 +25,7 @@ function setup(opts: { probe?: () => unknown; counts?: () => Promise<number[]> }
   const health = new QqHealth(null as unknown as Db, hub, {
     now: () => state.now,
     selfUin: async () => 10001,
+    lastReceivedAt: async () => null,
     recentCounts: opts.counts ?? (async () => [40, 40, 40, 40, 40, 40, 40]),
     onChange: (_id, info) => changes.push(info),
     logger: { warn, info: () => undefined } as never,
@@ -242,6 +243,7 @@ describe('QqHealth: 重连时旧连接上的探测', () => {
     const health = new QqHealth(null as unknown as Db, hub, {
       now: () => state.now,
       selfUin: async () => 10001,
+      lastReceivedAt: async () => null,
       recentCounts: async () => [0, 0, 0, 0, 0, 0, 0],
       probeFailuresForOffline: 1, // 一次失败就判掉线：旧连接的失败要是算进来，马上就能看出来
     });
@@ -285,5 +287,56 @@ describe('QqHealth: 重连时旧连接上的探测', () => {
     pending[1]!.reject(new Error('timeout'));
     await second;
     expect(health.info(QQ).state).toBe('offline'); // 新连接自己的失败照常算
+  });
+});
+
+describe('QqHealth: 掉线起点', () => {
+  it('服务端重启后，掉线起点取库里最后一次收到事件的时间；静默仍从连上算起', async () => {
+    const lastAt = Date.UTC(2026, 11, 22, 3, 2);
+    const s = setup({ lastReceivedAt: async () => lastAt, probe: () => { throw new Error('timeout'); } });
+    await s.health.onConnected(QQ); // 10:00 连上，探测失败 1 次
+    expect(s.health.info(QQ).state).toBe('unconfirmed'); // 7 小时没事件也不立刻判静默掉线
+    s.state.now += MIN;
+    await s.health.tick(QQ);
+    expect(s.health.info(QQ).state).toBe('offline');
+    s.setProbe(() => ({ status: 10 }));
+    s.state.now += MIN;
+    await s.health.tick(QQ);
+    expect(s.health.info(QQ).state).toBe('online');
+    expect(s.health.lastOutage(QQ)).toEqual({ from: lastAt, to: s.state.now });
+  });
+
+  it('连上之后收到过事件：起点按新事件算', async () => {
+    const s = setup({ lastReceivedAt: async () => Date.UTC(2026, 11, 22, 3, 2) });
+    await s.health.onConnected(QQ);
+    s.state.now += 5 * MIN;
+    s.health.onEvent(QQ, { post_type: 'message' });
+    const eventAt = s.state.now;
+    s.setProbe(() => { throw new Error('timeout'); });
+    for (let i = 0; i < 2; i++) {
+      s.state.now += 5 * MIN;
+      await s.health.tick(QQ);
+    }
+    expect(s.health.info(QQ).state).toBe('offline');
+    s.setProbe(() => ({ status: 10 }));
+    s.state.now += MIN;
+    await s.health.tick(QQ);
+    expect(s.health.lastOutage(QQ)?.from).toBe(eventAt);
+  });
+
+  it('读最后事件时间出错：只记日志，下次 tick 再读', async () => {
+    let fail = true;
+    const s = setup({
+      lastReceivedAt: async () => {
+        if (fail) throw new Error('pool exhausted');
+        return null;
+      },
+    });
+    await s.health.onConnected(QQ);
+    expect(s.warn).toHaveBeenCalledTimes(1);
+    expect(s.health.info(QQ).state).toBe('unconfirmed');
+    fail = false;
+    await s.health.tick(QQ);
+    expect(s.health.info(QQ).state).toBe('online');
   });
 });

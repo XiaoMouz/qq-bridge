@@ -76,7 +76,9 @@ describe('QqHealth', () => {
 
     health.onEvent(acc.qqAccountId, { post_type: 'message' });
     expect(health.info(acc.qqAccountId).state).toBe('online');
-    expect(health.lastOutage(acc.qqAccountId)).toEqual({ from: Date.UTC(2026, 10, 22, 3, 2), to: now });
+    // 起点是库里最后一次收到事件（这里是种下的历史，约一天前），不是连上的 03:02（服务端重启后从库里读）。
+    const newest = await one<{ at: Date }>(t.db, sql`select max(received_at) as at from upstream_events where qq_account_id = ${acc.qqAccountId}`);
+    expect(health.lastOutage(acc.qqAccountId)).toEqual({ from: new Date(newest.at).getTime(), to: now });
     expect(changes.map((c) => c.state)).toEqual(['online', 'suspect', 'offline', 'online']);
   });
 
@@ -144,6 +146,34 @@ describe('QqHealth', () => {
     health.onSendError(acc.qqAccountId, 'peer not found');
     health.onEvent(acc.qqAccountId, { post_type: 'message' });
     expect(health.info(acc.qqAccountId).state).toBe('online');
+  });
+});
+
+describe('QqHealth after a server restart', () => {
+  it('starts the outage from the newest upstream event in the database, not from the reconnect', async () => {
+    const { ingest } = services(t.db);
+    const acc = await createTestAccount(t.db, ingest);
+    const lastAt = Date.UTC(2026, 10, 22, 3, 2, 30);
+    const queue = `restart-${acc.qqAccountId}`;
+    await t.db.execute(sql`insert into upstream_queues (queue_id, qq_account_id) values (${queue}, ${acc.qqAccountId})`);
+    for (const [cursor, at] of [[1, lastAt - 3600_000], [2, lastAt]] as const) {
+      await t.db.execute(sql`insert into upstream_events (queue_id, cursor, qq_account_id, kind, payload, state, received_at)
+        values (${queue}, ${cursor}, ${acc.qqAccountId}, 'message', '{}'::jsonb, 'done', ${new Date(at)})`);
+    }
+    let now = Date.UTC(2026, 10, 22, 16, 0);
+    let fail = true;
+    const health = new QqHealth(t.db, fakeHub(() => {
+      if (fail) throw new Error('timeout');
+      return { status: 10 };
+    }), { now: () => now });
+    await health.onConnected(acc.qqAccountId);
+    now += MIN;
+    await health.tick(acc.qqAccountId);
+    expect(health.info(acc.qqAccountId).state).toBe('offline');
+    fail = false;
+    now += MIN;
+    await health.tick(acc.qqAccountId);
+    expect(health.lastOutage(acc.qqAccountId)).toEqual({ from: lastAt, to: now });
   });
 });
 

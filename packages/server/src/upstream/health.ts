@@ -54,6 +54,8 @@ export interface QqHealthOptions {
   silenceRecoveryProbes?: number;
   /** 查自己的 QQ 号（默认查 qq_accounts；测试可替换）。 */
   selfUin?: (qqAccountId: number) => Promise<number | null>;
+  /** 这个 QQ 号最后一次收到事件的时间（ms，默认查 upstream_events；测试可替换）。服务端启动后第一次 tick 时查一次。 */
+  lastReceivedAt?: (qqAccountId: number) => Promise<number | null>;
   /** 前 7 天同一时段、windowMs 这么长的时间里各收到多少事件（默认查 upstream_events；测试可替换）。 */
   recentCounts?: (qqAccountId: number, now: number, windowMs: number) => Promise<number[]>;
   /** 状态变了（提交在内存里之后调用）。 */
@@ -74,6 +76,14 @@ interface AccountHealth extends QqHealthInfo {
   cause: QqHealthCause | null;
   /** 探测正常、已经从静默掉线降回疑似的那段静默（记下当时的 lastEventAt）：收到新事件之前不再升级成掉线。 */
   silenceCleared: number | null;
+  /**
+   * 连上（或服务端启动）之前最后一次收到事件的时间：只用来算掉线起点。
+   * lastEventAt 在连上时重置为现在（静默从连上算起，免得 Mac 关机几小时后一开机就判静默掉线、推送），
+   * 但 QQ 静默失效期间重启服务端时，真正的起点在这之前；收到新事件后清空。
+   */
+  eventBefore: number | null;
+  /** 服务端启动后是否已从 upstream_events 读过 eventBefore。 */
+  seeded: boolean;
   /** 这次不在线从什么时候算起（最后一次正常收到事件）。 */
   outageFrom: number | null;
   lastOutage: { from: number; to: number } | null;
@@ -90,9 +100,9 @@ export class QqHealth {
   /** 正在 tick 的账号 → 那次 tick 的连接代数。 */
   private readonly ticking = new Map<number, number>();
   private timer: NodeJS.Timeout | null = null;
-  private readonly o: Required<Omit<QqHealthOptions, 'logger' | 'onChange' | 'selfUin' | 'recentCounts'>> &
+  private readonly o: Required<Omit<QqHealthOptions, 'logger' | 'onChange' | 'selfUin' | 'recentCounts' | 'lastReceivedAt'>> &
     Pick<QqHealthOptions, 'logger' | 'onChange'> &
-    Required<Pick<QqHealthOptions, 'selfUin' | 'recentCounts'>>;
+    Required<Pick<QqHealthOptions, 'selfUin' | 'recentCounts' | 'lastReceivedAt'>>;
 
   constructor(
     private readonly db: Db,
@@ -114,6 +124,14 @@ export class QqHealth {
         return self ? Number(self.uin) : null;
       },
       recentCounts: (qqAccountId, now, windowMs) => recentCounts(this.db, qqAccountId, now, windowMs),
+      lastReceivedAt: async (qqAccountId) => {
+        // 走 upstream_events_account_received_idx (qq_account_id, received_at desc)。
+        const row = await maybeOne<{ at: number | null }>(
+          this.db,
+          sql`select (extract(epoch from max(received_at)) * 1000)::float8 as at from upstream_events where qq_account_id = ${qqAccountId}`,
+        );
+        return row?.at === null || row?.at === undefined ? null : Number(row.at);
+      },
       ...opts,
     };
   }
@@ -154,6 +172,7 @@ export class QqHealth {
   onConnected(qqAccountId: number): Promise<void> {
     const a = this.account(qqAccountId);
     a.generation += 1;
+    a.eventBefore = Math.min(a.eventBefore ?? Infinity, a.lastEventAt);
     a.lastEventAt = this.o.now();
     a.lastProbeAt = 0;
     a.probeFailures = 0;
@@ -172,6 +191,7 @@ export class QqHealth {
       return;
     }
     a.lastEventAt = this.o.now();
+    a.eventBefore = null;
     a.silenceCleared = null;
     // 消息又在流动：静默、发送失败引起的怀疑解除；探测失败的等下次探测成功（事件可能是积压的）。被踢的只认重新连上。
     if (a.state !== 'online' && (a.cause === 'silence' || a.cause === 'send')) this.set(qqAccountId, 'online', '', null);
@@ -199,6 +219,7 @@ export class QqHealth {
     if (this.ticking.get(qqAccountId) === gen) return;
     this.ticking.set(qqAccountId, gen);
     try {
+      await this.seed(qqAccountId);
       await this.checkSilence(qqAccountId, gen);
       if (a.generation !== gen) return;
       const due = a.state !== 'online' ? this.o.tickMs : this.o.probeEveryMs;
@@ -206,6 +227,16 @@ export class QqHealth {
     } finally {
       if (this.ticking.get(qqAccountId) === gen) this.ticking.delete(qqAccountId);
     }
+  }
+
+  /** 服务端启动后第一次：从 upstream_events 读最后一次收到事件的时间（查询出错时抛给 tick 的调用方记日志，下次再读）。 */
+  private async seed(qqAccountId: number): Promise<void> {
+    const a = this.account(qqAccountId);
+    if (a.seeded) return;
+    const at = await this.o.lastReceivedAt(qqAccountId);
+    if (a.seeded) return;
+    a.seeded = true;
+    if (at !== null) a.eventBefore = Math.min(a.eventBefore ?? Infinity, at);
   }
 
   private async checkSilence(qqAccountId: number, gen: number): Promise<void> {
@@ -303,6 +334,8 @@ export class QqHealth {
         probeSuccesses: 0,
         cause: 'connect',
         silenceCleared: null,
+        eventBefore: null,
+        seeded: false,
         outageFrom: null,
         lastOutage: null,
       };
@@ -319,7 +352,9 @@ export class QqHealth {
     a.reason = reason;
     if (a.state !== state) {
       // 不在线从离开在线（或未确认）进入疑似 / 掉线时算起；未确认 → 在线不算掉过线。
-      if (state !== 'online' && state !== 'unconfirmed' && a.outageFrom === null) a.outageFrom = Math.min(a.lastEventAt, this.o.now());
+      if (state !== 'online' && state !== 'unconfirmed' && a.outageFrom === null) {
+        a.outageFrom = Math.min(a.lastEventAt, a.eventBefore ?? Infinity, this.o.now());
+      }
       if (state === 'online' && a.outageFrom !== null) {
         a.lastOutage = { from: a.outageFrom, to: this.o.now() };
         a.outageFrom = null;
