@@ -660,6 +660,43 @@ struct AppUpdateSection: View {
   }
 }
 
+/// 存档操作的结果（显示在存档区里）。
+struct ArchiveActionResult: Equatable {
+  var text: String
+  var failed: Bool
+}
+
+/// 存档区按服务端建议显示哪些按钮、footer 写什么。纯逻辑，测试见 Tests/Shared/ArchiveControlsTests.swift。
+struct ArchiveControls: Equatable {
+  var showsRelogin: Bool
+  var fillNowEnabled: Bool
+  /// 「重新核对 … 之后」的起点；nil 不显示。
+  var recheckSince: Int64?
+  var recheckSinceEnabled: Bool
+  var showsRecheckRecent: Bool
+  var recheckRecentEnabled: Bool
+  var footer: String
+
+  init(_ a: Qqbridge_V1_ArchiveSummary, busy: Bool) {
+    let relogin = a.advice == .relogin
+    // 旧服务端的 GetStatus 不带 advice（unspecified），也没有 RecheckArchive：不显示重新核对。
+    let canRecheck = a.advice != .unspecified
+    showsRelogin = relogin
+    fillNowEnabled = !busy && !a.filling && !relogin
+    recheckSince = a.advice == .recheck && a.recheckSince > 0 ? a.recheckSince : nil
+    recheckSinceEnabled = !busy && !a.filling
+    showsRecheckRecent = canRecheck
+    recheckRecentEnabled = !busy && !a.filling && !relogin
+    if !a.adviceText.isEmpty {
+      footer = a.adviceText
+    } else if canRecheck {
+      footer = "服务端每 10 分钟自动对账、补缺口。「重新核对」会把这段时间里当时没拉到的消息重新向 QQ 要一遍。"
+    } else {
+      footer = "服务端每 10 分钟自动对账、补缺口。"
+    }
+  }
+}
+
 struct AboutView: View {
   let session: Session
   /// 调用方可直接提供图标（Mac Catalyst 的 Info.plist 没有 CFBundleIcons）；不传时沿用下面的查找。
@@ -668,7 +705,11 @@ struct AboutView: View {
   @State private var status: Qqbridge_V1_GetStatusResponse?
   @State private var error: String?
   @State private var archiveBusy = false
+  /// 「立即补齐」「重新核对」的结果，就近显示在存档区：Mac 的关于页在单独的设置窗口里，
+  /// toast 只挂在主窗口（MacRootView），会被设置窗口挡住；iOS 也用同一行，两边一致。
+  @State private var actionResult: ArchiveActionResult?
   @State private var showQqLogin = false
+  @State private var visible = false
 
   var body: some View {
     Form {
@@ -696,6 +737,10 @@ struct AboutView: View {
         if let s = status, s.serverStartedAt > 0 {
           LabeledContent("运行时长", value: Self.since(s.serverStartedAt))
         }
+        #if targetEnvironment(macCatalyst)
+        // 设置窗口的根页面隐藏了导航栏（macSettingsRoot），platformRefreshable 放在导航栏上的刷新按钮看不到，这里补一个。
+        Button("刷新状态", systemImage: "arrow.clockwise") { Task { await load() } }
+        #endif
       }
       if let qq = status?.qq.first {
         Section("QQ 连接") {
@@ -733,10 +778,21 @@ struct AboutView: View {
       }
     }
     .sheet(isPresented: $showQqLogin, onDismiss: { Task { await load() } }) { QqLoginSheet(session: session) }
+    // Mac 扫码登录在独立窗口里，上面的 onDismiss 不会触发：QQ 在线状态一变就重新拉。
+    .onChange(of: model.qqOnline) { Task { await load() } }
+    .onAppear { visible = true }
+    .onDisappear { visible = false }
+    #if targetEnvironment(macCatalyst)
+    // 从扫码窗口或主窗口切回设置窗口时刷新一次（只在关于页正显示时）。
+    .onReceive(NotificationCenter.default.publisher(for: UIWindow.didBecomeKeyNotification)) { _ in
+      if visible { Task { await load() } }
+    }
+    #endif
   }
 
   /// 存档：缺口、服务端给的建议，和能直接点的操作（立即补齐、重新核对、掉线时扫码登录）。
   @ViewBuilder private func archiveSection(_ a: Qqbridge_V1_ArchiveSummary) -> some View {
+    let controls = ArchiveControls(a, busy: archiveBusy)
     Section {
       LabeledContent("缺口") {
         HStack(spacing: 6) {
@@ -744,40 +800,58 @@ struct AboutView: View {
           Text(a.missingSeqs > 0 ? "\(a.chatsWithHoles) 个会话 · \(a.missingSeqs) 条" : "无")
         }
       }
-      if a.advice == .relogin {
+      if controls.showsRelogin {
         Button("扫码登录 QQ", systemImage: "qrcode.viewfinder") {
           if let open = PlatformQqLogin.open { open() } else { showQqLogin = true }
         }
       }
       Button("立即补齐", systemImage: "arrow.triangle.2.circlepath") {
-        Task { await archiveAction(done: "已开始补齐") { try await fillNow() } }
+        runArchiveAction(done: "已开始补齐") { try await fillNow() }
       }
-      .disabled(archiveBusy || a.filling || a.advice == .relogin)
-      if a.advice == .recheck && a.recheckSince > 0 {
-        Button("重新核对 \(Self.dateTime(a.recheckSince)) 之后", systemImage: "checkmark.arrow.trianglehead.counterclockwise") {
-          Task { await archiveAction(done: nil) { try await recheck(since: a.recheckSince) } }
+      .disabled(!controls.fillNowEnabled)
+      if let since = controls.recheckSince {
+        Button("重新核对 \(Self.dateTime(since)) 之后", systemImage: "checkmark.arrow.trianglehead.counterclockwise") {
+          runArchiveAction(done: nil) { try await recheck(since: since) }
         }
-        .disabled(archiveBusy || a.filling)
+        .disabled(!controls.recheckSinceEnabled)
       }
-      Button("重新核对最近 24 小时", systemImage: "checkmark.arrow.trianglehead.counterclockwise") {
-        Task { await archiveAction(done: nil) { try await recheck(since: 0) } }
+      if controls.showsRecheckRecent {
+        Button("重新核对最近 24 小时", systemImage: "checkmark.arrow.trianglehead.counterclockwise") {
+          runArchiveAction(done: nil) { try await recheck(since: 0) }
+        }
+        .disabled(!controls.recheckRecentEnabled)
       }
-      .disabled(archiveBusy || a.filling || a.advice == .relogin)
+      if let actionResult {
+        Label(actionResult.text, systemImage: actionResult.failed ? "exclamationmark.triangle" : "checkmark.circle")
+          .foregroundStyle(actionResult.failed ? .red : .secondary)
+          .font(.callout)
+      }
     } header: {
       Text("存档")
     } footer: {
-      Text(a.adviceText.isEmpty ? "服务端每 10 分钟自动对账、补缺口。「重新核对」会把这段时间里当时没拉到的消息重新向 QQ 要一遍。" : a.adviceText)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(controls.footer)
+        // 轮询（或手动刷新）失败时，上面还是上一次的数据，要让人知道已经刷不动了。
+        if let error { Text("刷新失败：\(error)").foregroundStyle(.red) }
+      }
     }
   }
 
-  private func archiveAction(done: String?, _ run: () async throws -> String?) async {
+  /// 同步占住按钮再开 Task：Task 被调度之前的连点不会发出第二个请求。
+  private func runArchiveAction(done: String?, _ run: @escaping @MainActor () async throws -> String?) {
+    guard !archiveBusy else { return }
     archiveBusy = true
+    actionResult = nil
+    Task { await archiveAction(done: done, run) }
+  }
+
+  private func archiveAction(done: String?, _ run: @MainActor () async throws -> String?) async {
     defer { archiveBusy = false }
     do {
       let text = try await run() ?? done
-      if let text { model.showToast(AppToast(text: text)) }
+      actionResult = text.map { ArchiveActionResult(text: $0, failed: false) }
     } catch {
-      model.showToast(AppToast(text: LoadState.describe(error)))
+      actionResult = ArchiveActionResult(text: LoadState.describe(error), failed: true)
     }
     await load()
   }

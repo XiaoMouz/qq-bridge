@@ -154,6 +154,8 @@ enum LoadState {
       // unavailable 也包括客户端断网或后端未启动，不能据此要求用户重新登录 QQ。
       case .unavailable: return "服务暂不可用，请检查连接后重试"
       case .failedPrecondition: return "QQ 上已经拿不到了（可能已过期）"
+      // 服务端还没有这个接口（例如旧服务端没有 RecheckArchive），Connect 原样给的是英文。
+      case .unimplemented: return "服务端版本太旧，请先更新服务端"
       default: return e.message
       }
     }
