@@ -145,9 +145,10 @@ export class HoleFiller {
                  coalesce((select m.seq + 1 from messages m
                             where m.chat_id = c.id and m.time < ${since} and m.seq > 0
                             order by m.time desc, m.seq desc limit 1),
+                          -- since 之前没有消息：从 since 之后 seq 最小的一条清起（按时间取最早的可能 seq 更大，少清）。
                           (select m.seq from messages m
                             where m.chat_id = c.id and m.time >= ${since} and m.seq > 0
-                            order by m.time limit 1)) as lower
+                            order by m.seq limit 1)) as lower
             from chats c
            where c.qq_account_id = ${qqAccountId}
              and exists (select 1 from messages m where m.chat_id = c.id and m.time >= ${since})`,

@@ -200,5 +200,15 @@ describe('HoleFiller.recheck', () => {
     ]);
     // 再来一次：已经清过，没有会话再变。
     expect(await filler.recheck(acc.qqAccountId, new Date((1_800_000_000 + 10.5) * 1000))).toBe(0);
+
+    // since 之前没有消息：从 since 之后 seq 最小的清起，时间和 seq 乱序也一样（seq 5 的时间比 seq 7 晚）。
+    for (const [seq, time] of [[5, 1_900_000_050], [7, 1_900_000_010], [9, 1_900_000_090]] as const) {
+      await ingest.ingestMessage(acc.qqAccountId, textMessage('group', 980103, seq, 20002, { time }));
+    }
+    await t.db.execute(sql`update chats set verified_ranges = '{[1,100)}' where qq_account_id = ${acc.qqAccountId} and peer_id = 980103`);
+    expect(await filler.recheck(acc.qqAccountId, new Date(1_899_000_000 * 1000))).toBe(1);
+    expect(
+      (await one<{ v: string }>(t.db, sql`select verified_ranges::text as v from chats where qq_account_id = ${acc.qqAccountId} and peer_id = 980103`)).v,
+    ).toBe('{[1,5)}'); // 按时间取最早一条会是 seq 7，留下 5、6 不重新核对
   });
 });
