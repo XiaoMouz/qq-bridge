@@ -144,6 +144,8 @@ describe('Reconciler', () => {
     reconciler.schedule(acc.qqAccountId, { delayMs: 0 }); // 完整的一轮
     reconciler.schedule(acc.qqAccountId, { delayMs: 0, skipRecentMs: 120_000 }); // 定时的一轮
     await reconciler.idle();
-    expect(runs).toEqual([{}, {}]);
+    // 排着的那轮由 schedule 补上 delayMs: 0；这里只看合并后的范围：两轮都不跳过最近的会话。
+    expect(runs).toHaveLength(2);
+    expect(runs.map((o) => (o as { skipRecentMs?: number }).skipRecentMs)).toEqual([undefined, undefined]);
   });
 });
