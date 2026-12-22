@@ -38,6 +38,16 @@ export interface ReconcileRunOptions {
   skipRecentMs?: number;
 }
 
+/**
+ * 正在跑时又被安排了几次：合并成一次，按范围大的来。skipRecentMs 取更小的，任何一次没设（完整对账）就不跳过；
+ * 原来后来的直接覆盖，排着的完整对账（连上后第二轮、恢复在线那轮）会被定时对账的 skipRecentMs 盖掉。
+ * delayMs 不用合并：排着的那次在当前这轮结束后立即开始。
+ */
+export function mergeRunOptions(a: ReconcileRunOptions, b: ReconcileRunOptions): ReconcileRunOptions {
+  if (a.skipRecentMs === undefined || b.skipRecentMs === undefined) return {};
+  return { skipRecentMs: Math.min(a.skipRecentMs, b.skipRecentMs) };
+}
+
 export interface ReconcileReport {
   contacts: number;
   warmedChats: number;
@@ -80,7 +90,8 @@ export class Reconciler {
   /** 安排一次对账（同一个 QQ 号同时只跑一个；正在跑时记下，跑完再来一次）。 */
   schedule(qqAccountId: number, opts: ReconcileRunOptions = {}): void {
     if (this.running.has(qqAccountId)) {
-      this.again.set(qqAccountId, opts);
+      const queued = this.again.get(qqAccountId);
+      this.again.set(qqAccountId, queued ? mergeRunOptions(queued, opts) : opts);
       return;
     }
     const run = (async () => {
