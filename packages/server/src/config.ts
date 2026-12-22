@@ -17,10 +17,11 @@ const ConfigSchema = z.object({
   MEDIA_URL_SECRET: z.string().min(32),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   /** 同时下载的媒体数。0 = 不启动下载任务。 */
-  QQ_IMAGE_IPV4_ONLY: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   MEDIA_FETCH_CONCURRENCY: z.coerce.number().int().min(0).max(32).default(3),
   /** 没有配置存储策略时的自动下载大小上限（字节）。 */
   MEDIA_AUTO_FETCH_MAX_BYTES: z.coerce.number().int().positive().default(200 * 1024 * 1024),
+  /** QQ 图片 CDN（见 media/fetcher.ts 的 QQ_IMAGE_HOSTS）走 IPv4 直连：本机到这些域名的 IPv6 不通时打开。空值算关。 */
+  QQ_IMAGE_IPV4_ONLY: flag(),
   /** 上游（NapCat 插件）接入口令，至少 32 字节，插件侧配同一个值；不设置则不开放上游接入点。 */
   UPSTREAM_TOKEN: optionalString(z.string().min(32)),
   /** QQ 号归属的服务端账号（用户名）；只有一个账号时可以不填。 */
@@ -60,6 +61,11 @@ const ConfigSchema = z.object({
   /** 开放 /lab/call 通话测试页（iOS 客户端完成前代替 iPhone 接听）。 */
   CALL_LAB: z.preprocess((v) => v === '1' || v === 'true', z.boolean()).default(false),
 });
+
+/** 开关：1 / true / yes（不分大小写）为开，其他（含空值、没写）为关。 */
+function flag() {
+  return z.preprocess((v) => typeof v === 'string' && ['1', 'true', 'yes'].includes(v.trim().toLowerCase()), z.boolean());
+}
 
 /** .env 里写了 KEY= 但没填值时按"未设置"处理。 */
 function optionalString<T extends z.ZodType>(schema: T) {
