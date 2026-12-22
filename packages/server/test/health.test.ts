@@ -178,3 +178,27 @@ describe('HoleFiller while QQ is not online', () => {
     expect(await filler.holes(acc.qqAccountId, chat.id)).toEqual([{ chatId: chat.id, lower: 11, upper: 30 }]);
   });
 });
+
+describe('HoleFiller.recheck', () => {
+  it('每个会话从 since 之前最后一条之后清掉已核对标记；since 之后没消息的会话不动', async () => {
+    const { ingest } = services(t.db);
+    const acc = await createTestAccount(t.db, ingest);
+    // 会话 A：seq 1..20，时间 1_800_000_000 + seq；会话 B：只有很早的消息。
+    for (let seq = 1; seq <= 20; seq++) await ingest.ingestMessage(acc.qqAccountId, textMessage('group', 980101, seq, 20002));
+    for (let seq = 1; seq <= 3; seq++) await ingest.ingestMessage(acc.qqAccountId, textMessage('group', 980102, seq, 20002, { time: 1_700_000_000 + seq }));
+    await t.db.execute(sql`update chats set verified_ranges = '{[1,100)}' where qq_account_id = ${acc.qqAccountId}`);
+    const filler = new HoleFiller(t.db, new FakeQq(acc.uin), new InboxProcessor(t.db, ingest), null, { sleep: async () => {} });
+
+    expect(await filler.recheck(acc.qqAccountId, new Date((1_800_000_000 + 10.5) * 1000))).toBe(1);
+    const ranges = await rows<{ peer_id: number; v: string }>(
+      t.db,
+      sql`select peer_id, verified_ranges::text as v from chats where qq_account_id = ${acc.qqAccountId} order by peer_id`,
+    );
+    expect(ranges).toEqual([
+      { peer_id: 980101, v: '{[1,11)}' },
+      { peer_id: 980102, v: '{[1,100)}' },
+    ]);
+    // 再来一次：已经清过，没有会话再变。
+    expect(await filler.recheck(acc.qqAccountId, new Date((1_800_000_000 + 10.5) * 1000))).toBe(0);
+  });
+});

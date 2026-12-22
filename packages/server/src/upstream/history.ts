@@ -144,7 +144,7 @@ export class HoleFiller {
       sql`select c.id,
                  coalesce((select m.seq + 1 from messages m
                             where m.chat_id = c.id and m.time < ${since} and m.seq > 0
-                            order by m.time desc limit 1),
+                            order by m.time desc, m.seq desc limit 1),
                           (select m.seq from messages m
                             where m.chat_id = c.id and m.time >= ${since} and m.seq > 0
                             order by m.time limit 1)) as lower
