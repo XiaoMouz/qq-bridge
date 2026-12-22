@@ -46,7 +46,7 @@ import { HttpCallGateway } from './calls/gateway.ts';
 import { createUpstream } from './upstream/index.ts';
 import { QqSettingsSync } from './upstream/settings-sync.ts';
 import { ApnsClient } from './push/apns.ts';
-import { PushNotifier } from './push/notifier.ts';
+import { OfflineNoticeLimiter, PushNotifier } from './push/notifier.ts';
 import { PhoneAutoMute } from './push/phone-auto-mute.ts';
 
 /** 组装服务端的全部依赖；测试与 CLI 共用。 */
@@ -205,9 +205,11 @@ export async function startServer(config: Config, opts: { mediaSource?: MediaSou
     deps.ingest.onNewMessage = (event) => notifier.onNewMessage(event);
     deps.ingest.onCall = (accountId, call) => notifier.onCall(accountId, call);
     deps.ingest.onRead = (event) => notifier.onRead(event);
+    const offlineNotices = new OfflineNoticeLimiter();
     deps.onQqHealthChange = (qqAccountId, info, previous) => {
-      // 只在真正判为掉线时推一次（疑似掉线只在状态页显示）；恢复在线后下次掉线再推。
+      // 只在真正判为掉线时推（疑似掉线只在状态页显示）；同一个 QQ 号一小时最多一次（状态来回翻时不一直响）。
       if (info.state !== 'offline' || previous.state === 'offline') return;
+      if (!offlineNotices.take(qqAccountId)) return;
       void notifier.notifyQqOffline(qqAccountId, info.reason).catch((error: unknown) => deps.logger.warn({ err: error }, 'qq offline notice failed'));
     };
     deps.onPhoneNotificationsOff = (accountId, exceptDeviceId) => {

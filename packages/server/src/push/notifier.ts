@@ -501,3 +501,21 @@ export class PushNotifier {
     return row.n;
   }
 }
+
+/**
+ * 「QQ 已掉线」推送限频：同一个 QQ 号一小时最多推一次。探测失败 / 成功交替、静默与事件交替时状态可能几分钟翻一次，
+ * 每次都推会一直响铃（collapseId 只替换卡片，不防提醒）。只记在内存里：服务端重启后的第一次照推。
+ */
+export class OfflineNoticeLimiter {
+  private readonly last = new Map<number, number>();
+
+  constructor(private readonly intervalMs = 3600_000) {}
+
+  /** 现在该不该推；该推就记下这次。 */
+  take(qqAccountId: number, now = Date.now()): boolean {
+    const at = this.last.get(qqAccountId);
+    if (at !== undefined && now - at < this.intervalMs) return false;
+    this.last.set(qqAccountId, now);
+    return true;
+  }
+}
