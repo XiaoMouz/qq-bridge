@@ -2,7 +2,7 @@ import QQBridgeKit
 import QQBridgeProto
 import SwiftUI
 
-// MARK: - 搜索：会话（本地按名字、备注、号码即时筛选）+ 聊天记录（服务端全文搜索）
+// MARK: - 搜索：会话（本地按名字、备注、号码即时筛选）+ 聊天记录（服务端全文搜索，停止输入约 400ms 后自动搜，回车立即搜）
 
 struct SearchView: View {
   let session: Session
@@ -34,7 +34,7 @@ struct SearchView: View {
   init(session: Session, focusRequest: UUID? = nil) {
     self.session = session
     self.focusRequest = focusRequest
-    _pager = State(initialValue: MessageSearchPager(session: session))
+    _pager = State(initialValue: MessageSearchPager(session: session, pageSize: SearchScope.global.pageSize))
   }
 
   var body: some View {
@@ -107,8 +107,7 @@ struct SearchView: View {
                   Spacer()
                   Text(Format.listTime(m.time)).font(.caption).foregroundStyle(.secondary)
                 }
-                Text("\(Text(pager.senderName(m) + "：").foregroundStyle(.primary))\(Text(SearchResultMedia.isMediaOnly(m) ? "" : Format.preview(m)).foregroundStyle(.secondary))")
-                  .font(.subheadline).lineLimit(3)
+                Text(resultLine(m)).font(.subheadline).lineLimit(3)
                 if !SearchResultMedia.items(m).isEmpty {
                   SearchResultMedia(message: m, session: session, voice: voice, requester: requester)
                 }
@@ -121,13 +120,13 @@ struct SearchView: View {
               SearchMoreRow(loading: pager.loadingMore, failed: pager.moreFailed) { Task { await pager.loadMore() } }
             }
           }
-        } else if pager.canSearch(query), !pager.isCurrent(query) {
-          Section {
-            if let failed = pager.failed, !pager.searching {
-              Label("搜索失败：\(failed)", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
-            }
+        } else if pager.searching, !matches.isEmpty || !people.isEmpty {
+          // 名字结果已经在上面了，聊天记录还在查：只在这一组里转圈，不盖住整个列表。
+          Section("聊天记录") { HStack { Spacer(); ProgressView(); Spacer() } }
+        } else if let failed = pager.failed, pager.canSearch(query) {
+          Section("聊天记录") {
             Button { Task { await search() } } label: {
-              Label(query.isEmpty ? "查找聊天记录" : "在聊天记录里搜索「\(query)」", systemImage: "magnifyingglass")
+              Label("搜索失败：\(failed)，点此重试", systemImage: "exclamationmark.triangle")
             }
           }
         }
@@ -158,18 +157,17 @@ struct SearchView: View {
       .onDisappear { searchFocused = false }
       #endif
       .onSubmit(of: .search) { Task { await search() } }
-      .onChange(of: query) { _, _ in
-        pager.reset()
+      .onChange(of: query) { _, q in
         dialogOrder = dialogs.map(\.id)
+        // 打字停顿后自动搜聊天记录（2026-12-23 用户确认，和 Mac 同一个 SearchScope.global.messageTrigger）。
+        pager.start(q, debounce: SearchScope.global.messageTrigger.debounce)
       }
       .onChange(of: pager.filter) { _, _ in
-        // 已经搜过：改筛选立即重搜；还没按搜索就等按。
-        if pager.searched != nil, pager.canSearch(query) { Task { await search() } } else { pager.reset() }
+        // 改筛选立即重搜（不能搜时 start 自己清空）。
+        pager.start(query)
       }
       .overlay {
-        SearchStatusOverlay(pager: pager, query: query,
-                            hasNames: !matchedDialogs.isEmpty || !matchedContacts.isEmpty || !otherPeople.isEmpty,
-                            retry: { Task { await search() } })
+        SearchStatusOverlay(pager: pager, query: query, hasNames: hasNames, retry: { Task { await search() } })
       }
       .task {
         contacts = ((try? session.store.peers(kind: .user, friendsOnly: true)) ?? []) + ((try? session.store.peers(kind: .group)) ?? [])
@@ -195,29 +193,23 @@ struct SearchView: View {
   private var matchedContacts: [Qqbridge_V1_Peer] {
     let q = query.trimmingCharacters(in: .whitespaces)
     guard !q.isEmpty else { return [] }
-    let shown = Set(matchedDialogs.map { "\($0.isGroup ? 2 : 1):\($0.dialog.peerID)" })
-    return contacts.filter { p in
-      !shown.contains(p.searchKey)
-        && p.matchesSearch(q)
-    }
+    return SearchMerge.contacts(dialogs: matchedDialogs, contacts: contacts, query: q)
   }
 
   /// 群成员结果：去掉已经作为会话、联系人列出来的人。
   private var otherPeople: [Qqbridge_V1_PersonHit] {
     guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
-    let shown = Set(matchedDialogs.filter { !$0.isGroup }.map(\.dialog.peerID) + matchedContacts.filter { $0.kind == .user }.map(\.peerID))
-    return members.filter { !shown.contains($0.userID) }
+    return SearchMerge.people(dialogs: matchedDialogs, contacts: matchedContacts, hits: members)
   }
+
+  private var hasNames: Bool { !matchedDialogs.isEmpty || !matchedContacts.isEmpty || !otherPeople.isEmpty }
 
   private func searchMembers() async {
     let q = query.trimmingCharacters(in: .whitespaces)
     guard !q.isEmpty else { members = []; return }
-    try? await Task.sleep(for: .milliseconds(300))
+    try? await Task.sleep(for: PeopleSearch.debounce)
     guard !Task.isCancelled else { return }
-    var req = Qqbridge_V1_SearchPeopleRequest()
-    req.query = q
-    req.limit = 30
-    guard let hits = try? await session.api.contacts.searchPeople(request: req, headers: session.api.headers).get().people,
+    guard let hits = try? await session.api.contacts.searchPeople(request: PeopleSearch.request(q), headers: session.api.headers).get().people,
           !Task.isCancelled else { return }
     members = hits
   }
@@ -240,6 +232,15 @@ struct SearchView: View {
   }
 
   private func search() async { await pager.search(query) }
+
+  /// 「发送人：正文」，正文里的关键词高亮（以前全局搜索没有高亮，另外三处有，C-6）。
+  private func resultLine(_ m: Qqbridge_V1_Message) -> AttributedString {
+    var sender = AttributedString(pager.senderName(m) + "：")
+    sender.foregroundColor = .primary
+    let body = SearchHighlight.apply(SearchResultMedia.isMediaOnly(m) ? "" : Format.preview(m), query: pager.searched,
+                                     font: .subheadline.bold(), base: .secondary)
+    return sender + body
+  }
 
   /// 打开聊天记录结果所在的那条消息（和 SearchChatLink 带 seq 时一样）。
   private func openResult(_ m: Qqbridge_V1_Message) {
@@ -264,8 +265,10 @@ private struct SearchStatusOverlay: View {
   let retry: () -> Void
 
   var body: some View {
-    if pager.searching {
+    if pager.searching, !hasNames {
       ProgressView()
+    } else if pager.searching {
+      EmptyView()
     } else if let failed = pager.failed, !hasNames {
       // 首页失败以前什么都不显示，只剩「在聊天记录里搜索」按钮（C-8）。
       ContentUnavailableView {

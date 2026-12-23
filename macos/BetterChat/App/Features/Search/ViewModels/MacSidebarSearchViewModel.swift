@@ -10,7 +10,7 @@ protocol MacDialogSource: AnyObject {
 }
 extension MacDialogsViewModel: MacDialogSource {}
 
-/// 消息分区的侧栏搜索：会话/联系人即时匹配，聊天记录在停止输入 300 毫秒后查询服务端。
+/// 消息分区的侧栏搜索：会话/联系人即时匹配，聊天记录在停止输入约 400 毫秒后查询服务端、回车立即查（和 iOS 同一个 SearchScope.global）。
 /// 聊天记录的分页、取消和代次隔离交给共用的 MessageSearchPager（2026-12-23 统一）；打开联系人只接受最新一次选择。
 @MainActor
 @Observable
@@ -82,6 +82,12 @@ final class MacSidebarSearchViewModel {
     let next = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard next != term else { return }
     run(next)
+  }
+
+  /// 搜索框里按回车：不等防抖，立即查聊天记录。
+  func submit() {
+    guard isActive else { return }
+    run(term, force: true)
   }
 
   func update(filter: MessageSearchFilter) {
@@ -216,15 +222,13 @@ final class MacSidebarSearchViewModel {
 
   private var matchedPeople: [Qqbridge_V1_Peer] {
     guard !term.isEmpty else { return [] }
-    let shown = Set(matchedDialogs.map { MacPeerPresentation.key(isGroup: $0.isGroup, peerID: $0.dialog.peerID) })
-    return contacts.filter { !shown.contains(MacPeerPresentation.key($0)) && MacPeerPresentation.matches($0, term) }
+    return SearchMerge.contacts(dialogs: matchedDialogs, contacts: contacts, query: term)
   }
 
   /// 群成员结果：去掉已经作为会话、联系人列出来的人。
   private var otherPeople: [Qqbridge_V1_PersonHit] {
     guard !term.isEmpty else { return [] }
-    let shown = Set(matchedDialogs.filter { !$0.isGroup }.map(\.dialog.peerID) + matchedPeople.filter { $0.kind == .user }.map(\.peerID))
-    return people.filter { !shown.contains($0.userID) }
+    return SearchMerge.people(dialogs: matchedDialogs, contacts: matchedPeople, hits: people)
   }
 
   private func run(_ next: String, force: Bool = false) {
@@ -234,7 +238,7 @@ final class MacSidebarSearchViewModel {
       people = []
       if !next.isEmpty {
         peopleTask = Task { [weak self, service] in
-          try? await Task.sleep(for: .milliseconds(300))
+          try? await Task.sleep(for: PeopleSearch.debounce)
           guard !Task.isCancelled, let hits = try? await service.searchPeople(next), !Task.isCancelled,
                 let self, self.term == next else { return }
           self.people = hits
@@ -246,7 +250,7 @@ final class MacSidebarSearchViewModel {
     selected = nil
     contacts = next.isEmpty ? [] : service.localContacts()
     // 不能搜时 start 自己会 reset（清掉旧结果和错误）。
-    pager.start(next, debounce: force ? nil : .milliseconds(300))
+    pager.start(next, debounce: force ? nil : SearchScope.global.messageTrigger.debounce)
   }
 
   private func open(_ peer: Qqbridge_V1_Peer) {

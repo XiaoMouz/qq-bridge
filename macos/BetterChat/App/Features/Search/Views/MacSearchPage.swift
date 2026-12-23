@@ -8,13 +8,18 @@ struct MacSearchPage: View {
   let sidebar: MacSidebarViewModel
   let search: MacSidebarSearchViewModel
 
+  private var submit: (() -> Void)? {
+    let search = search
+    return { search.submit() }
+  }
+
   var body: some View {
     let query = Binding(get: { sidebar.query(for: .messages) }, set: { sidebar.setQuery($0, for: .messages) })
     let searching = !query.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     VStack(spacing: 0) {
       MacSidebarSearchField(text: query, prompt: MacSidebarSection.messages.searchPrompt,
                             focusRequest: sidebar.searchFocusRequest, hasResults: searching && search.hasResults,
-                            identifier: "mac.search.page") {
+                            identifier: "mac.search.page", submit: submit) {
         guard searching, search.hasResults else { return false }
         sidebar.focusResults()
         return true

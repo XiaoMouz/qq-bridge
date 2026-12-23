@@ -128,16 +128,16 @@ struct MessageSearchFilter: Equatable, Sendable {
   }
 }
 
-/// 筛选从哪里来：会话里的查找（候选人是这个会话的成员）或全局搜索（候选人是好友，另可选会话）。
+/// 发送者候选从哪里来：会话里的查找（这个会话的成员）或全局搜索（好友）。由 SearchScope.filterScope 给出，存储页也直接用。
 enum SearchFilterScope: Equatable {
   case chat(Int64)
   case global
 }
 
-/// 一排筛选胶囊（横向滚动）。
+/// 一排筛选胶囊（横向滚动），显示哪些按入口的 SearchScope.exposed。
 struct SearchFilterBar: View {
   @Binding var filter: MessageSearchFilter
-  let scope: SearchFilterScope
+  let scope: SearchScope
   let session: Session
   @State private var picking: Sheet?
 
@@ -149,13 +149,17 @@ struct SearchFilterBar: View {
   var body: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 8) {
-        chip(filter.peopleLabel ?? "发送者", icon: "person", on: !filter.people.isEmpty) { picking = .people }
-        if scope == .global {
+        if scope.exposed.contains(.sender) {
+          chip(filter.peopleLabel ?? "发送者", icon: "person", on: !filter.people.isEmpty) { picking = .people }
+        }
+        if scope.exposed.contains(.chats) {
           chip(filter.chatsLabel ?? "会话", icon: "bubble.left.and.bubble.right", on: !filter.chats.isEmpty) { picking = .chats }
         }
-        chip(filter.dateLabel ?? "时间", icon: "calendar", on: filter.since != nil || filter.until != nil) { picking = .date }
-        kindMenu
-        orderMenu
+        if scope.exposed.contains(.date) {
+          chip(filter.dateLabel ?? "时间", icon: "calendar", on: filter.since != nil || filter.until != nil) { picking = .date }
+        }
+        if scope.exposed.contains(.kind) { kindMenu }
+        if scope.exposed.contains(.order) { orderMenu }
         if !filter.isEmpty {
           Button("清除筛选", systemImage: "xmark.circle.fill") { filter = MessageSearchFilter() }
             .labelStyle(.iconOnly)
@@ -180,7 +184,7 @@ struct SearchFilterBar: View {
     let close = { picking = nil }
     switch which {
     case .people:
-      SearchPeoplePicker(session: session, scope: scope, mode: filter.peopleMode, selected: filter.people, onCancel: close) { mode, people in
+      SearchPeoplePicker(session: session, scope: scope.filterScope, mode: filter.peopleMode, selected: filter.people, onCancel: close) { mode, people in
         filter.peopleMode = mode
         filter.people = people
         close()

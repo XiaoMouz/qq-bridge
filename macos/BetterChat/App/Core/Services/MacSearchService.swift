@@ -41,9 +41,7 @@ struct MacSessionSearchService: MacSearchService {
     MessageSearchPager.senderName(message, session: session)
   }
   func searchPeople(_ term: String) async throws -> [Qqbridge_V1_PersonHit] {
-    var request = Qqbridge_V1_SearchPeopleRequest()
-    request.query = term
-    request.limit = 30
+    let request = PeopleSearch.request(term)
     return try await session.api.contacts.searchPeople(request: request, headers: session.api.headers).get().people
   }
 }

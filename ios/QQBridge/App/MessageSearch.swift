@@ -234,9 +234,10 @@ enum SearchHighlight {
       .filter { !$0.isEmpty }
   }
 
-  /// 文字里出现的每个关键词换上 font，color 不为 nil 时同时着色。
-  static func apply(_ text: String, query: String?, font: Font, color: Color? = .accentColor) -> AttributedString {
+  /// 文字里出现的每个关键词换上 font，color 不为 nil 时同时着色；base 是其余文字的颜色。
+  static func apply(_ text: String, query: String?, font: Font, color: Color? = .accentColor, base: Color? = nil) -> AttributedString {
     var out = AttributedString(text)
+    if let base { out.foregroundColor = base }
     guard let query else { return out }
     for term in terms(query) {
       var from = out.startIndex

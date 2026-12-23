@@ -54,7 +54,8 @@ struct MacSidebarView: View {
       }
       if !sidebar.isRail {
       MacSidebarSearchField(text: $sidebar.query, prompt: sidebar.section.searchPrompt,
-                            focusRequest: sidebar.searchFocusRequest, hasResults: searchingMessages && search.hasResults) {
+                            focusRequest: sidebar.searchFocusRequest, hasResults: searchingMessages && search.hasResults,
+                            submit: sidebarSubmit) {
         guard searchingMessages, search.hasResults else { return false }
         sidebar.focusResults()
         return true
@@ -89,6 +90,13 @@ struct MacSidebarView: View {
   }
 
   private var searchingMessages: Bool { sidebar.section == .messages && sidebar.isFiltering }
+
+  /// 消息分区回车立即搜聊天记录；联系人分区没有提交动作（L5：可选闭包单独写成属性并标类型）。
+  private var sidebarSubmit: (() -> Void)? {
+    guard sidebar.section == .messages else { return nil }
+    let search = search
+    return { search.submit() }
+  }
 
   private func layer<Content: View>(visible: Bool, @ViewBuilder content: () -> Content) -> some View {
     content()
