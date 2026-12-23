@@ -695,6 +695,8 @@ struct ChatPicker: View {
   let onPick: (Int64) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var items: [DialogItem] = []
+  /// 打开时记下的会话顺序：之后有新消息也不重排，避免行在手指下移动、转发错会话（见 StableOrder）。
+  @State private var order: [Int64]?
   @State private var query = ""
   @State private var friends: [Qqbridge_V1_Peer] = []
   @State private var groups: [Qqbridge_V1_Peer] = []
@@ -704,6 +706,8 @@ struct ChatPicker: View {
   @State private var openRequest = MacChatOpenRequest()
   #else
   @State private var opening: Int64?
+  /// 建会话的请求：页面关掉时取消，不让迟到的结果再触发 onPick。
+  @State private var openTask: Task<Void, Never>?
   #endif
   @State private var error: String?
 
@@ -766,7 +770,11 @@ struct ChatPicker: View {
       } message: { Text($0) }
       .task {
         do {
-          for try await list in session.store.observeDialogs() { items = list }
+          for try await list in session.store.observeDialogs(limit: 5000) {
+            let merged = StableOrder.merge(order: order, latest: list)
+            order = merged.order
+            items = merged.items
+          }
         } catch {}
       }
       // 好友、群聊列表一打开就在后台拉（搜索时直接用）。
@@ -774,6 +782,8 @@ struct ChatPicker: View {
       #if targetEnvironment(macCatalyst)
       .onDisappear { openRequest.cancel() }
       .onChange(of: query) { _, _ in openRequest.cancel() }
+      #else
+      .onDisappear { openTask?.cancel(); openTask = nil }
       #endif
     }
   }
@@ -840,7 +850,8 @@ struct ChatPicker: View {
       try await DialogActions.openChat(session, scene: scene, peerId: peerId)
     }, opened: { onPick($0) }, failed: { error = LoadState.describe($0) })
     #else
-    Task { await pick(scene, peerId) }
+    openTask?.cancel()
+    openTask = Task { await pick(scene, peerId) }
     #endif
   }
 
@@ -875,10 +886,14 @@ struct ChatPicker: View {
   #if !targetEnvironment(macCatalyst)
   private func pick(_ scene: Qqbridge_V1_Scene, _ peerId: Int64) async {
     opening = peerId
-    defer { opening = nil }
+    defer { if opening == peerId { opening = nil } }
     do {
-      onPick(try await DialogActions.openChat(session, scene: scene, peerId: peerId))
+      let chat = try await DialogActions.openChat(session, scene: scene, peerId: peerId)
+      // 页面已关（任务被取消）：结果作废，不再交出会话。
+      guard !Task.isCancelled else { return }
+      onPick(chat)
     } catch {
+      guard !Task.isCancelled else { return }
       self.error = LoadState.describe(error)
     }
   }

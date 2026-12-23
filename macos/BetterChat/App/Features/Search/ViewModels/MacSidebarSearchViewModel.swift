@@ -59,6 +59,8 @@ final class MacSidebarSearchViewModel {
   private var contacts: [Qqbridge_V1_Peer] = []
   /// 服务端找到的群成员等（2026-11-13 用户要求搜索包含群里的人）；失败不报错，只是没有这一组。
   private var people: [Qqbridge_V1_PersonHit] = []
+  /// 搜索词变化时记下的会话顺序：结果显示期间有新消息也不重排「会话」组（见 StableOrder）。
+  private var dialogOrder: [Int64]?
   @ObservationIgnored private var peopleTask: Task<Void, Never>?
   // 忙碌状态直接读取请求状态机，避免请求取消已结束、行里却仍留着第二份 loading 标记。
   private var openingKey: String? { opening.peerKey }
@@ -212,9 +214,10 @@ final class MacSidebarSearchViewModel {
 
   private var matchedDialogs: [DialogItem] {
     guard !term.isEmpty else { return [] }
-    return (dialogSource?.items ?? []).filter {
+    let hits = (dialogSource?.items ?? []).filter {
       NameSearch.matches([$0.title, $0.peer?.name ?? "", $0.peer?.remark ?? ""], term) || String($0.dialog.peerID).contains(term)
     }
+    return StableOrder.merge(order: dialogOrder, latest: hits).items
   }
 
   private var matchedPeople: [Qqbridge_V1_Peer] {
@@ -234,6 +237,7 @@ final class MacSidebarSearchViewModel {
     task?.cancel()
     task = nil
     if next != term || next.isEmpty {
+      dialogOrder = next.isEmpty ? nil : dialogSource?.items.map(\.id)
       peopleTask?.cancel()
       people = []
       if !next.isEmpty {

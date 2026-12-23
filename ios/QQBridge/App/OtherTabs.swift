@@ -18,6 +18,8 @@ struct SearchView: View {
   @State private var query = ""
   #endif
   @State private var dialogs: [DialogItem] = []
+  /// 搜索词变化时记下的会话顺序：结果显示期间有新消息也不重排「会话」组（见 StableOrder）。
+  @State private var dialogOrder: [Int64]?
   /// 本地缓存的全部好友和群（还没聊过的也能搜到备注、昵称）。
   @State private var contacts: [Qqbridge_V1_Peer] = []
   @State private var avatars = AvatarBook()
@@ -153,7 +155,10 @@ struct SearchView: View {
       .onDisappear { searchFocused = false }
       #endif
       .onSubmit(of: .search) { Task { await search() } }
-      .onChange(of: query) { _, _ in pager.reset() }
+      .onChange(of: query) { _, _ in
+        pager.reset()
+        dialogOrder = dialogs.map(\.id)
+      }
       .onChange(of: pager.filter) { _, _ in
         // 已经搜过：改筛选立即重搜；还没按搜索就等按。
         if pager.searched != nil, pager.canSearch(query) { Task { await search() } } else { pager.reset() }
@@ -167,7 +172,11 @@ struct SearchView: View {
       .task {
         contacts = ((try? session.store.peers(kind: .user, friendsOnly: true)) ?? []) + ((try? session.store.peers(kind: .group)) ?? [])
         do {
-          for try await list in session.store.observeDialogs(limit: 5000) { dialogs = list }
+          for try await list in session.store.observeDialogs(limit: 5000) {
+            dialogs = list
+            // 搜索词先于会话列表到（预填搜索词）时，第一次拿到会话再记顺序。
+            if dialogOrder?.isEmpty == true { dialogOrder = list.map(\.id) }
+          }
         } catch {}
       }
     }
@@ -176,10 +185,11 @@ struct SearchView: View {
   private var matchedDialogs: [DialogItem] {
     let q = query.trimmingCharacters(in: .whitespaces)
     guard !q.isEmpty else { return [] }
-    return dialogs.filter { item in
+    let hits = dialogs.filter { item in
       NameSearch.matches([item.title, item.peer?.name ?? "", item.peer?.remark ?? ""], q)
         || String(item.dialog.peerID).contains(q)
     }
+    return StableOrder.merge(order: dialogOrder, latest: hits).items
   }
 
   /// 已经在"会话"里出现的就不重复列出。
