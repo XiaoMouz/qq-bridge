@@ -31,6 +31,15 @@ struct MacSearchPage: View {
       if searching {
         MacSidebarSearchView(session: session, viewModel: search, focusRequest: sidebar.resultsFocusRequest,
                              returnToSearch: { sidebar.focusSearch() })
+      } else if !SearchHistory.shared.entries(.global).isEmpty {
+        List {
+          RecentSearchesSection(history: SearchHistory.shared, key: .global) { entry in
+            // 先还原（记下关键词和筛选），再改搜索框：随后的 update(query:) 看到同一个词不会重搜。
+            search.restore(entry)
+            query.wrappedValue = entry.query
+          }
+        }
+        .listStyle(.plain)
       } else {
         ContentUnavailableView("搜索", systemImage: MacSymbol.search,
                                description: Text("搜索会话、联系人和聊天记录"))

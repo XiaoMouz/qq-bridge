@@ -19,6 +19,8 @@ final class MacChatHistoryViewModel {
   /// 筛选（发送者、时间、类型、排序），和 iOS 共用 MessageSearchFilter。
   var filter: MessageSearchFilter { pager.filter }
   @ObservationIgnored private let pager: MessageSearchPager
+  /// 最近搜索（按会话分开）；nil（测试）时不记。
+  @ObservationIgnored var history: SearchHistory?
 
   init(chatID: Int64, service: any MacChatHistoryService) {
     self.chatID = chatID
@@ -43,7 +45,15 @@ final class MacChatHistoryViewModel {
   func search() {
     // chatID 无效时不能退化成全局搜索。
     guard canSearch else { return }
+    history?.record(.chat(chatID), query: query, filter: filter)
     pager.start(query)
+  }
+
+  /// 点了一条最近搜索：关键词和筛选一起还原，立即搜。
+  func restore(_ entry: SearchHistoryEntry) {
+    query = entry.query
+    pager.filter = entry.filter
+    search()
   }
 
   func loadMore() { pager.startLoadMore() }

@@ -52,6 +52,8 @@ final class MacSidebarSearchViewModel {
   private(set) var selected: ResultID?
   /// 选择结果后交给协调器的导航意图。
   @ObservationIgnored var route: ((MacSidebarRoute) -> Void)?
+  /// 最近搜索：回车和打开结果时记下关键词和筛选；nil（测试）时不记。
+  @ObservationIgnored var history: SearchHistory?
 
   @ObservationIgnored private let service: any MacSearchService
   @ObservationIgnored private weak var dialogSource: (any MacDialogSource)?
@@ -87,8 +89,18 @@ final class MacSidebarSearchViewModel {
   /// 搜索框里按回车：不等防抖，立即查聊天记录。
   func submit() {
     guard isActive else { return }
+    recordHistory()
     run(term, force: true)
   }
+
+  /// 点了一条最近搜索：关键词和筛选一起还原，立即搜。界面随后把搜索框改成同一个词，update(query:) 不会再搜一次。
+  func restore(_ entry: SearchHistoryEntry) {
+    pager.filter = entry.filter
+    history?.record(.global, query: entry.query, filter: entry.filter)
+    run(entry.query, force: true)
+  }
+
+  private func recordHistory() { history?.record(.global, query: term, filter: filter) }
 
   func update(filter: MessageSearchFilter) {
     guard filter != self.filter else { return }
@@ -124,6 +136,7 @@ final class MacSidebarSearchViewModel {
   func select(_ id: ResultID?) {
     selected = id
     guard let id else { return }
+    recordHistory()
     switch id {
     case .dialog(let chat):
       guard matchedDialogs.contains(where: { $0.id == chat }) else { return }

@@ -5,17 +5,17 @@ import QQBridgeKit
 import QQBridgeProto
 import SwiftUI
 
-struct SearchPerson: Hashable, Identifiable, Sendable {
+struct SearchPerson: Hashable, Identifiable, Sendable, Codable {
   let id: Int64
   let name: String
 }
 
-struct SearchChat: Hashable, Identifiable, Sendable {
+struct SearchChat: Hashable, Identifiable, Sendable, Codable {
   let id: Int64
   let name: String
 }
 
-enum SearchKind: String, CaseIterable, Identifiable, Sendable {
+enum SearchKind: String, CaseIterable, Identifiable, Sendable, Codable {
   case photo, sticker, video, file, voice, link, mention
   var id: String { rawValue }
   var title: String {
@@ -55,8 +55,9 @@ enum SearchKind: String, CaseIterable, Identifiable, Sendable {
   }
 }
 
-struct MessageSearchFilter: Equatable, Sendable {
-  enum Mode: String, CaseIterable, Sendable { case only, exclude }
+/// Codable：搜索记录连筛选一起存（SearchHistory，2026-12-23 用户确认）。
+struct MessageSearchFilter: Equatable, Sendable, Codable {
+  enum Mode: String, CaseIterable, Sendable, Codable { case only, exclude }
   var peopleMode = Mode.only
   var people: [SearchPerson] = []
   var chatsMode = Mode.only

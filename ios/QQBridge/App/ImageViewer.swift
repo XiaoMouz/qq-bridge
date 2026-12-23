@@ -710,6 +710,8 @@ struct ChatPicker: View {
   @State private var openTask: Task<Void, Never>?
   #endif
   @State private var error: String?
+  /// Mac 上这一页在窗口级弹窗里，不一定带着 AppModel 环境：直接用共享的那份。
+  private var history: SearchHistory { SearchHistory.shared }
 
   var body: some View {
     NavigationStack {
@@ -717,9 +719,13 @@ struct ChatPicker: View {
         if !q.isEmpty, filtered.isEmpty, matchedFriends.isEmpty, matchedGroups.isEmpty, contactsLoaded {
           Text("没有找到").foregroundStyle(.secondary)
         }
+        if q.isEmpty {
+          // 只记关键词（转发没有筛选）；点一条填进搜索框，名字匹配是即时的。
+          RecentSearchesSection(history: history, key: .forward, limit: 5) { query = $0.query }
+        }
         Section {
           ForEach(filtered) { item in
-            Button { onPick(item.id) } label: {
+            Button { recordQuery(); onPick(item.id) } label: {
               row(sha: item.peer?.avatarSha256, title: item.title, seed: item.dialog.peerID, pinned: item.dialog.pinned, loading: false)
             }
           }
@@ -841,8 +847,12 @@ struct ChatPicker: View {
     contactsLoaded = true
   }
 
+  /// 搜着名字选中了结果：记下关键词（打字过程不记）。
+  private func recordQuery() { history.record(.forward, query: q) }
+
   /// 没有会话的好友 / 群：先让服务端建会话，再交出会话 id。
   private func choose(_ scene: Qqbridge_V1_Scene, _ peerId: Int64) {
+    recordQuery()
     #if targetEnvironment(macCatalyst)
     // 取消选择不能被迟到的建会话结果反转；图片、消息和群文件共用此入口。
     error = nil

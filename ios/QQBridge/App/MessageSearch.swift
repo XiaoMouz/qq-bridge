@@ -66,6 +66,8 @@ final class MessageSearchPager {
   @ObservationIgnored private var generation = 0
   @ObservationIgnored private var seen = Set<String>()
   @ObservationIgnored private var task: Task<Void, Never>?
+  /// 正在查（含防抖等待中）的关键词和筛选：还原最近搜索时，随后到的 onChange 不再重复发一次。
+  @ObservationIgnored private var pending: (query: String, filter: MessageSearchFilter)?
 
   convenience init(session: Session, chatId: Int64 = 0, pageSize: Int = 100) {
     self.init(source: SessionMessageSearchSource(session: session), session: session, chatId: chatId, pageSize: pageSize)
@@ -89,6 +91,13 @@ final class MessageSearchPager {
     searched == Self.trim(query) && searchedFilter == filter
   }
 
+  /// 结果已经是这次的，或者正在查这次的。
+  func isCurrentOrPending(_ query: String) -> Bool {
+    if isCurrent(query) { return true }
+    guard searching, let pending else { return false }
+    return pending.query == Self.trim(query) && pending.filter == filter
+  }
+
   /// 查第一页并等它结束（iOS 界面在 Task 里调用）。
   func search(_ query: String) async {
     await start(query)?.value
@@ -108,6 +117,7 @@ final class MessageSearchPager {
     failed = nil
     moreFailed = nil
     searching = true
+    pending = (q, shown)
     let task = Task { [weak self] in
       if let debounce { try? await Task.sleep(for: debounce) }
       guard let self, !Task.isCancelled, self.generation == id else { return }
@@ -125,6 +135,7 @@ final class MessageSearchPager {
         self.failed = LoadState.describe(error)
       }
       self.searching = false
+      self.pending = nil
       self.task = nil
     }
     self.task = task
@@ -172,6 +183,7 @@ final class MessageSearchPager {
     generation += 1
     task?.cancel()
     task = nil
+    pending = nil
     searching = false
     loadingMore = false
   }

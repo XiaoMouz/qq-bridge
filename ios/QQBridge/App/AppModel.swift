@@ -26,6 +26,8 @@ final class AppModel {
   let calls = CallManager()
   /// 「通知手机」开关（各端同步）。
   let phoneNotifications = PhoneNotifications()
+  /// 最近搜索（关键词 + 筛选），按 QQ 号隔开。
+  let searchHistory = SearchHistory.shared
   /// 点了「手机通知已关闭」推送、界面还没登录好：登录好后再打开。
   @ObservationIgnored private var resumePhoneNotificationsPending = false
   /// QQ 是否实际在线（服务端同时检查插件连接和 QQ 登录状态）：nil = 还不知道（比如服务器本身连不上）。
@@ -199,6 +201,8 @@ final class AppModel {
     statusTask?.cancel()
     // 各会话的「查找聊天记录」拿着旧 Session（令牌已吊销）：不清的话再登录后搜索都失败，还显示旧账号的结果。
     chatSearches.removeAll()
+    // 不保留缓存就连搜索记录一起清；保留时留着，下次登录如果换了 QQ 号由 setOwner 丢掉。
+    if clearCache { searchHistory.clearAll() }
     await phoneNotifications.detach()
     await session.logout(tokens: tokens, clearCache: clearCache)
     phase = .loggedOut
@@ -236,6 +240,7 @@ final class AppModel {
       let status = try await session.api.admin.getStatus(request: .init(), headers: session.api.headers).get()
       qqOnline = !status.qq.isEmpty && status.qq.allSatisfy(\.connected)
       qqAccount = status.qq.first
+      searchHistory.setOwner(status.qq.first?.uin)
       UserDefaults.standard.set(try? status.qq.first?.serializedData(), forKey: Self.qqAccountKey)
     } catch {
       qqOnline = nil
@@ -252,6 +257,7 @@ final class AppModel {
 
   private func enter(_ session: Session) {
     phase = .ready(session)
+    searchHistory.setOwner(qqAccount?.uin)
     calls.session = session
     phoneNotifications.attach(session)
     if resumePhoneNotificationsPending {

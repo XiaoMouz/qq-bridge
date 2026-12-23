@@ -14,7 +14,9 @@ struct MacChatHistoryView: View {
 
   init(session: Session, chatId: Int64) {
     self.session = session
-    _viewModel = State(initialValue: MacChatHistoryViewModel(chatID: chatId, service: MacSessionChatHistoryService(session: session)))
+    let viewModel = MacChatHistoryViewModel(chatID: chatId, service: MacSessionChatHistoryService(session: session))
+    viewModel.history = SearchHistory.shared
+    _viewModel = State(initialValue: viewModel)
   }
 
   var body: some View {
@@ -36,6 +38,9 @@ struct MacChatHistoryView: View {
         .padding(.bottom, 4)
       Divider()
       List {
+        if showsRecent {
+          RecentSearchesSection(history: SearchHistory.shared, key: .chat(viewModel.chatID)) { viewModel.restore($0) }
+        }
         ForEach(viewModel.results, id: \.searchKey) { message in
           // 点媒体在独立窗口看 / 播语音，点其他地方跳到消息（2026-12-22 用户要求）；
           // 所以不再整行一个 Button，媒体自己是按钮（MessageBlockAction），行用点按手势。
@@ -90,9 +95,14 @@ struct MacChatHistoryView: View {
     } else if let term = viewModel.searched, viewModel.results.isEmpty {
       if term.isEmpty { ContentUnavailableView("没有符合筛选的消息", systemImage: "line.3.horizontal.decrease.circle") }
       else { ContentUnavailableView.search(text: term) }
-    } else if viewModel.searched == nil {
+    } else if viewModel.searched == nil, !showsRecent || SearchHistory.shared.entries(.chat(viewModel.chatID)).isEmpty {
       ContentUnavailableView("查找这个会话的消息", systemImage: "magnifyingglass")
     }
+  }
+
+  /// 还没搜、搜索框是空的：列出这个会话的最近搜索。
+  private var showsRecent: Bool {
+    viewModel.query.isEmpty && viewModel.filter.isEmpty && viewModel.searched == nil && !viewModel.isSearching
   }
 
   /// 和 iOS 同一套发送人规则（灰条显示「提示」，C-12）。

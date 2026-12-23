@@ -53,6 +53,7 @@ private struct ChatSearchList: View {
   let session: Session
   let chatId: Int64
   @Bindable var state: ChatSearchSession
+  @Environment(AppModel.self) private var model
   @State private var searchPresented = false
   /// 点了的结果：在这一页上面推入聊天页，返回就回到结果（2026-12-22 用户反馈：以前走 openMessage，查找页盖住聊天页时
   /// openChatId 是空的，于是登记 pendingChat，会话列表清空导航栈重进会话，返回落到会话列表）。
@@ -67,6 +68,9 @@ private struct ChatSearchList: View {
   var body: some View {
     ScrollViewReader { proxy in
       List {
+        if state.query.isEmpty, pager.filter.isEmpty, pager.searched == nil {
+          RecentSearchesSection(history: model.searchHistory, key: .chat(chatId), pick: restore)
+        }
         ForEach(pager.results, id: \.searchKey) { m in resultRow(m) }
         if pager.hasMore || pager.loadingMore {
           SearchMoreRow(loading: pager.loadingMore, failed: pager.moreFailed) { Task { await pager.loadMore() } }
@@ -84,12 +88,16 @@ private struct ChatSearchList: View {
     }
     .searchable(text: $state.query, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索这个会话的聊天记录")
     .onDisappear { searchPresented = false; voice.stop() }
-    .onSubmit(of: .search) { Task { await pager.search(state.query) } }
+    .onSubmit(of: .search) {
+      model.searchHistory.record(.chat(chatId), query: state.query, filter: pager.filter)
+      Task { await pager.search(state.query) }
+    }
     .onChange(of: state.query) { _, q in
       if q.trimmingCharacters(in: .whitespaces).isEmpty, !pager.filter.allowsEmptyQuery(chatId: chatId) { pager.reset() }
     }
     .onChange(of: pager.filter) { _, _ in
-      // 改了筛选：有关键词或筛选本身就能搜时立即重搜。
+      // 改了筛选：有关键词或筛选本身就能搜时立即重搜（刚从最近搜索还原的已经在查）。
+      guard !pager.isCurrentOrPending(state.query) else { return }
       if pager.canSearch(state.query) { Task { await pager.search(state.query) } } else { pager.reset() }
     }
     .navigationTitle("查找聊天记录")
@@ -98,6 +106,14 @@ private struct ChatSearchList: View {
     .navigationDestination(item: $opened) { jump in
       ChatScreen(session: session, chatId: jump.chatId, openAt: jump.seq, opensFromSearchList: true)
     }
+  }
+
+  /// 点了一条最近搜索：关键词和筛选一起还原，立即搜。
+  private func restore(_ entry: SearchHistoryEntry) {
+    pager.filter = entry.filter
+    state.query = entry.query
+    model.searchHistory.record(.chat(chatId), query: entry.query, filter: entry.filter)
+    pager.start(entry.query)
   }
 
   private func resultRow(_ m: Qqbridge_V1_Message) -> some View {
@@ -135,7 +151,7 @@ private struct ChatSearchList: View {
     } else if let searched = pager.searched, pager.results.isEmpty {
       if searched.isEmpty { ContentUnavailableView("没有符合筛选的消息", systemImage: "line.3.horizontal.decrease.circle") }
       else { ContentUnavailableView.search(text: searched) }
-    } else if pager.searched == nil {
+    } else if pager.searched == nil, model.searchHistory.entries(.chat(chatId)).isEmpty {
       ContentUnavailableView("查找聊天记录", systemImage: "magnifyingglass")
     }
   }

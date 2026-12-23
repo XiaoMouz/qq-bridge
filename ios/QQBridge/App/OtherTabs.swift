@@ -42,6 +42,9 @@ struct SearchView: View {
       List {
         let matches = matchedDialogs
         let people = matchedContacts
+        if query.isEmpty, pager.filter.isEmpty {
+          RecentSearchesSection(history: model.searchHistory, key: .global, pick: restore)
+        }
         if !matches.isEmpty {
           Section("会话") {
             ForEach(matches.prefix(20)) { item in
@@ -156,16 +159,24 @@ struct SearchView: View {
       .onChange(of: focusRequest) { _, _ in searchFocused = true }
       .onDisappear { searchFocused = false }
       #endif
-      .onSubmit(of: .search) { Task { await search() } }
+      .onSubmit(of: .search) {
+        recordHistory()
+        Task { await search() }
+      }
       .onChange(of: query) { _, q in
         dialogOrder = dialogs.map(\.id)
         // 打字停顿后自动搜聊天记录（2026-12-23 用户确认，和 Mac 同一个 SearchScope.global.messageTrigger）。
+        // 刚从最近搜索还原的已经在查，不再等防抖重来一次。
+        guard !pager.isCurrentOrPending(q) else { return }
         pager.start(q, debounce: SearchScope.global.messageTrigger.debounce)
       }
       .onChange(of: pager.filter) { _, _ in
         // 改筛选立即重搜（不能搜时 start 自己清空）。
+        guard !pager.isCurrentOrPending(query) else { return }
         pager.start(query)
       }
+      // 点开了结果（会话、聊天记录、群成员都推入这个导航栈）：记一次搜索。打字停顿自动搜到的不记，免得记下半个词。
+      .onChange(of: path.count) { old, new in if new > old { recordHistory() } }
       .overlay {
         SearchStatusOverlay(pager: pager, query: query, hasNames: hasNames, retry: { Task { await search() } })
       }
@@ -219,6 +230,7 @@ struct SearchView: View {
   }
 
   private func open(_ p: Qqbridge_V1_Peer) async {
+    recordHistory()
     guard let id = try? await DialogActions.openChat(session, scene: p.kind == .group ? .group : .friend, peerId: p.peerID) else { return }
     #if targetEnvironment(macCatalyst)
     model.pendingChat = id
@@ -233,6 +245,18 @@ struct SearchView: View {
 
   private func search() async { await pager.search(query) }
 
+  private func recordHistory() {
+    model.searchHistory.record(.global, query: query, filter: pager.filter)
+  }
+
+  /// 点了一条最近搜索：关键词和筛选一起还原，立即搜。
+  private func restore(_ entry: SearchHistoryEntry) {
+    pager.filter = entry.filter
+    query = entry.query
+    model.searchHistory.record(.global, query: entry.query, filter: entry.filter)
+    pager.start(entry.query)
+  }
+
   /// 「发送人：正文」，正文里的关键词高亮（以前全局搜索没有高亮，另外三处有，C-6）。
   private func resultLine(_ m: Qqbridge_V1_Message) -> AttributedString {
     var sender = AttributedString(pager.senderName(m) + "：")
@@ -245,6 +269,7 @@ struct SearchView: View {
   /// 打开聊天记录结果所在的那条消息（和 SearchChatLink 带 seq 时一样）。
   private func openResult(_ m: Qqbridge_V1_Message) {
     voice.stop()
+    recordHistory()
     #if targetEnvironment(macCatalyst)
     model.openMessage(chatId: m.chatID, seq: m.seq)
     model.pendingChat = m.chatID

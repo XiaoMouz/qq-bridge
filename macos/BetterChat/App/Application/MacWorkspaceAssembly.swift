@@ -9,6 +9,7 @@ enum MacWorkspaceAssembly {
   static func makeCoordinator(session: Session, model: AppModel, manualSync: MacManualSync, router: MacCommandRouter) -> MacWorkspaceCoordinator {
     let dialogs = MacDialogsViewModel(service: MacSessionConversationService(session: session), manualSync: manualSync)
     let search = MacSidebarSearchViewModel(service: MacSessionSearchService(session: session), dialogs: dialogs)
+    search.history = model.searchHistory
     let contacts = MacContactsViewModel(service: MacSessionContactsService(session: session))
     return MacWorkspaceCoordinator(.init(
       session: session, model: model, manualSync: manualSync, router: router,

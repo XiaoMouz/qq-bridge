@@ -154,6 +154,10 @@ struct PreferencesView: View {
       } footer: {
         Text("打开后，聊天里出现的语音消息自动用 QQ 的识别转成文字，显示在语音下面。关闭时可以点语音右边的按钮或长按「转文字」。")
       }
+      Section("搜索") {
+        Button("清除搜索记录", role: .destructive) { model.searchHistory.clearAll() }
+          .disabled(model.searchHistory.isEmpty)
+      }
     }
     .navigationTitle("偏好")
     .navigationBarTitleDisplayMode(.inline)
