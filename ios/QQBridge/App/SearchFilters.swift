@@ -432,7 +432,7 @@ struct SearchChatsPicker: View {
     let chosen = Set(selected.map(\.id))
     let q = query.trimmingCharacters(in: .whitespaces)
     return dialogs.filter { d in
-      !chosen.contains(d.id) && (q.isEmpty || NameSearch.matches(d.title, q) || String(d.dialog.peerID).contains(q))
+      !chosen.contains(d.id) && (q.isEmpty || d.matchesSearch(q))
     }
   }
 

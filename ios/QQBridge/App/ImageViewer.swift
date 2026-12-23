@@ -805,9 +805,10 @@ struct ChatPicker: View {
 
   private var filtered: [DialogItem] {
     guard !q.isEmpty else { return items }
-    return items.filter { $0.title.localizedCaseInsensitiveContains(q) || String($0.dialog.peerID).contains(q) }
+    return items.filter { $0.matchesSearch(q) }
   }
 
+  // 没聊过的好友和群也列出来（选中时新建会话），只按名字 / 号码匹配（2026-12-23 用户确认）。
   /// 已经在会话列表里的（搜索结果里不再重复列）。
   private var dialogPeers: Set<String> {
     Set(items.map { "\($0.dialog.scene == .group ? "g" : "u")\($0.dialog.peerID)" })
@@ -817,8 +818,7 @@ struct ChatPicker: View {
     guard !q.isEmpty else { return [] }
     let seen = dialogPeers
     return friends.filter { p in
-      !seen.contains("u\(p.peerID)")
-        && (p.name.localizedCaseInsensitiveContains(q) || p.remark.localizedCaseInsensitiveContains(q) || String(p.peerID).contains(q))
+      !seen.contains("u\(p.peerID)") && p.matchesSearch(q)
     }
     .prefix(50).map { $0 }
   }
@@ -827,7 +827,7 @@ struct ChatPicker: View {
     guard !q.isEmpty else { return [] }
     let seen = dialogPeers
     return groups.filter { p in
-      !seen.contains("g\(p.peerID)") && (p.name.localizedCaseInsensitiveContains(q) || String(p.peerID).contains(q))
+      !seen.contains("g\(p.peerID)") && p.matchesSearch(q)
     }
     .prefix(50).map { $0 }
   }

@@ -2,6 +2,7 @@
 // 2026-11-13 用户要求搜索支持拼音、首字母。会话、联系人、选人、选会话的本地匹配都用这里；
 // 群成员在服务端找（ContactService.SearchPeople，同样的规则）。
 import Foundation
+import QQBridgeKit
 import QQBridgeProto
 
 enum NameSearch {
@@ -53,6 +54,27 @@ enum NameSearch {
 extension Qqbridge_V1_Peer {
   /// 联系人按备注、名字、号码匹配（名字支持拼音）。
   func matchesSearch(_ query: String) -> Bool {
-    NameSearch.matches([remark, name], query) || String(peerID).contains(NameSearch.normalize(query))
+    NameSearch.matches([remark, name], query) || NameSearch.matchesNumber(peerID, query)
+  }
+}
+
+extension NameSearch {
+  /// 号码按包含匹配（搜索词去空格后比）。
+  static func matchesNumber(_ number: Int64, _ query: String) -> Bool {
+    let q = normalize(query)
+    return !q.isEmpty && String(number).contains(q)
+  }
+
+  /// 群成员：群名片、群里的昵称、QQ 资料昵称、自己起的备注、号码，任一匹配就算（名字支持拼音）。
+  /// 以前 GroupMembers.matches 只按原文包含，群成员搜索和 @ 选人、Mac @ 补全都不能用拼音（2026-12-23 统一）。
+  static func matchesMember(card: String, nickname: String, qqName: String?, remark: String?, userId: Int64, _ query: String) -> Bool {
+    matches([card, nickname, qqName ?? "", remark ?? ""], query) || matchesNumber(userId, query)
+  }
+}
+
+extension DialogItem {
+  /// 会话按显示名、原昵称 / 群名、备注、号码匹配：有备注的会话也能用原昵称找到（名字支持拼音）。
+  func matchesSearch(_ query: String) -> Bool {
+    NameSearch.matches([title, peer?.name ?? "", peer?.remark ?? ""], query) || NameSearch.matchesNumber(dialog.peerID, query)
   }
 }

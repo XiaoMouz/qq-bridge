@@ -185,10 +185,7 @@ struct SearchView: View {
   private var matchedDialogs: [DialogItem] {
     let q = query.trimmingCharacters(in: .whitespaces)
     guard !q.isEmpty else { return [] }
-    let hits = dialogs.filter { item in
-      NameSearch.matches([item.title, item.peer?.name ?? "", item.peer?.remark ?? ""], q)
-        || String(item.dialog.peerID).contains(q)
-    }
+    let hits = dialogs.filter { $0.matchesSearch(q) }
     return StableOrder.merge(order: dialogOrder, latest: hits).items
   }
 

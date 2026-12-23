@@ -214,9 +214,7 @@ final class MacSidebarSearchViewModel {
 
   private var matchedDialogs: [DialogItem] {
     guard !term.isEmpty else { return [] }
-    let hits = (dialogSource?.items ?? []).filter {
-      NameSearch.matches([$0.title, $0.peer?.name ?? "", $0.peer?.remark ?? ""], term) || String($0.dialog.peerID).contains(term)
-    }
+    let hits = (dialogSource?.items ?? []).filter { $0.matchesSearch(term) }
     return StableOrder.merge(order: dialogOrder, latest: hits).items
   }
 

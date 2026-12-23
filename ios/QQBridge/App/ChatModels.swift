@@ -297,13 +297,9 @@ final class GroupMembers {
     qqNames = n
   }
 
-  /// 搜索成员：群名片、QQ 昵称、备注、号码，任一包含就算。
+  /// 搜索成员：群名片、QQ 昵称、备注、号码，任一匹配就算（名字支持拼音，见 NameSearch）。
   func matches(_ m: Qqbridge_V1_GroupMember, _ q: String) -> Bool {
-    m.card.localizedCaseInsensitiveContains(q)
-      || m.nickname.localizedCaseInsensitiveContains(q)
-      || (qqNames[m.userID]?.localizedCaseInsensitiveContains(q) ?? false)
-      || (remarks[m.userID]?.localizedCaseInsensitiveContains(q) ?? false)
-      || String(m.userID).contains(q)
+    NameSearch.matchesMember(card: m.card, nickname: m.nickname, qqName: qqNames[m.userID], remark: remarks[m.userID], userId: m.userID, q)
   }
 
   /// 搜索结果里名字旁边补充显示的（备注 / QQ 昵称，和群名片不同时）。
