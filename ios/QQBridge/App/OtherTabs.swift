@@ -118,11 +118,14 @@ struct SearchView: View {
               .onAppear { if m.searchKey == pager.results.last?.searchKey { Task { await pager.loadMore() } } }
             }
             if pager.hasMore || pager.loadingMore {
-              SearchMoreRow(loading: pager.loadingMore, failed: pager.failed) { Task { await pager.loadMore() } }
+              SearchMoreRow(loading: pager.loadingMore, failed: pager.moreFailed) { Task { await pager.loadMore() } }
             }
           }
         } else if pager.canSearch(query), !pager.isCurrent(query) {
           Section {
+            if let failed = pager.failed, !pager.searching {
+              Label("搜索失败：\(failed)", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            }
             Button { Task { await search() } } label: {
               Label(query.isEmpty ? "查找聊天记录" : "在聊天记录里搜索「\(query)」", systemImage: "magnifyingglass")
             }
@@ -164,10 +167,9 @@ struct SearchView: View {
         if pager.searched != nil, pager.canSearch(query) { Task { await search() } } else { pager.reset() }
       }
       .overlay {
-        if pager.searching { ProgressView() } else if pager.searched != nil, pager.results.isEmpty, matchedDialogs.isEmpty, matchedContacts.isEmpty, otherPeople.isEmpty {
-          if query.isEmpty { ContentUnavailableView("没有符合筛选的消息", systemImage: "line.3.horizontal.decrease.circle") }
-          else { ContentUnavailableView.search(text: query) }
-        }
+        SearchStatusOverlay(pager: pager, query: query,
+                            hasNames: !matchedDialogs.isEmpty || !matchedContacts.isEmpty || !otherPeople.isEmpty,
+                            retry: { Task { await search() } })
       }
       .task {
         contacts = ((try? session.store.peers(kind: .user, friendsOnly: true)) ?? []) + ((try? session.store.peers(kind: .group)) ?? [])
@@ -250,6 +252,31 @@ struct SearchView: View {
     // 要跳的消息随路由带给聊天页，不发 model.messageJump：消息标签页里开着同一个会话时会被那边先收下。
     path.append(MessageJump(chatId: m.chatID, seq: m.seq))
     #endif
+  }
+}
+
+/// 全局搜索的加载、失败、无结果状态（单独一个 View，SearchView 的 body 已经很长，L5）。
+private struct SearchStatusOverlay: View {
+  let pager: MessageSearchPager
+  let query: String
+  /// 会话、联系人、群成员里有没有结果（有就不盖住列表）。
+  let hasNames: Bool
+  let retry: () -> Void
+
+  var body: some View {
+    if pager.searching {
+      ProgressView()
+    } else if let failed = pager.failed, !hasNames {
+      // 首页失败以前什么都不显示，只剩「在聊天记录里搜索」按钮（C-8）。
+      ContentUnavailableView {
+        Label("搜索失败", systemImage: "exclamationmark.triangle")
+      } description: { Text(failed) } actions: {
+        Button("重试", action: retry)
+      }
+    } else if pager.searched != nil, pager.results.isEmpty, !hasNames {
+      if query.isEmpty { ContentUnavailableView("没有符合筛选的消息", systemImage: "line.3.horizontal.decrease.circle") }
+      else { ContentUnavailableView.search(text: query) }
+    }
   }
 }
 

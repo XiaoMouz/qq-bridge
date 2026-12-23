@@ -27,11 +27,7 @@ struct MacSessionSearchService: MacSearchService {
     ((try? session.store.peers(kind: .user, friendsOnly: true)) ?? []) + ((try? session.store.peers(kind: .group)) ?? [])
   }
   func searchMessages(_ term: String, filter: MessageSearchFilter, before: Qqbridge_V1_SearchCursor?, limit: Int) async throws -> Qqbridge_V1_SearchMessagesResponse {
-    var request = Qqbridge_V1_SearchMessagesRequest()
-    filter.apply(to: &request)
-    request.query = term
-    request.limit = UInt32(limit)
-    if let before { request.before = before }
+    let request = MessageSearchRequest.make(query: term, filter: filter, chatId: 0, before: before, limit: limit)
     return try await session.api.messages.searchMessages(request: request, headers: session.api.headers).get()
   }
   func openChat(with peer: Qqbridge_V1_Peer) async throws -> Int64 {

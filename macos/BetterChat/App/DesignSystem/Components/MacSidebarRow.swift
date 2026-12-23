@@ -44,16 +44,8 @@ struct MacSidebarRow: View {
   }
 
   private func highlighted(_ text: String) -> AttributedString {
-    var out = AttributedString(text)
-    guard let term = highlight?.trimmingCharacters(in: .whitespaces), !term.isEmpty else { return out }
-    var cursor = out.startIndex
-    while cursor < out.endIndex, let range = out[cursor...].range(of: term, options: .caseInsensitive) {
-      out[range].font = .caption.bold()
-      // 选中行是强调色底：不再着色，只加粗。
-      if !emphasized { out[range].foregroundColor = .accentColor }
-      cursor = range.upperBound
-    }
-    return out
+    // 选中行是强调色底：不再着色，只加粗。
+    SearchHighlight.apply(text, query: highlight, font: .caption.bold(), color: emphasized ? nil : .accentColor)
   }
 }
 

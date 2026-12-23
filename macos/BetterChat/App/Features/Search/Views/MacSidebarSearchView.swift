@@ -25,6 +25,14 @@ struct MacSidebarSearchView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, MacMetrics.sidebarInset).padding(.vertical, 10)
       }
+      if let more = viewModel.moreError, viewModel.error == nil, !viewModel.isLoadingMore {
+        VStack(alignment: .leading, spacing: 8) {
+          Text(more).font(.caption).foregroundStyle(.secondary)
+          Button("重试加载更多") { viewModel.retryMore() }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, MacMetrics.sidebarInset).padding(.vertical, 10)
+      }
       if let error = viewModel.error {
         VStack(alignment: .leading, spacing: 8) {
           Text(error).font(.caption).foregroundStyle(.secondary)
@@ -36,7 +44,14 @@ struct MacSidebarSearchView: View {
       }
     }
     .overlay {
-      if viewModel.showsEmptyState { ContentUnavailableView.search(text: viewModel.term) }
+      if viewModel.showsEmptyState {
+        // 只有筛选时和其他入口同一句（C-11）。
+        if viewModel.emptyStateIsFilterOnly {
+          ContentUnavailableView("没有符合筛选的消息", systemImage: "line.3.horizontal.decrease.circle")
+        } else {
+          ContentUnavailableView.search(text: viewModel.term)
+        }
+      }
     }
   }
 

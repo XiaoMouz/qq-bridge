@@ -11,7 +11,7 @@ protocol MacDialogSource: AnyObject {
 extension MacDialogsViewModel: MacDialogSource {}
 
 /// 消息分区的侧栏搜索：会话/联系人即时匹配，聊天记录在停止输入 300 毫秒后查询服务端。
-/// 查询改变时取消旧任务，并用代次隔离忽略取消的迟到回包；打开联系人同样只接受最新一次选择。
+/// 聊天记录的分页、取消和代次隔离交给共用的 MessageSearchPager（2026-12-23 统一）；打开联系人只接受最新一次选择。
 @MainActor
 @Observable
 final class MacSidebarSearchViewModel {
@@ -37,14 +37,16 @@ final class MacSidebarSearchViewModel {
   }
 
   private(set) var term = ""
-  private(set) var messages: [Qqbridge_V1_Message] = []
-  private(set) var isLoading = false
+  var messages: [Qqbridge_V1_Message] { pager.results }
+  var isLoading: Bool { pager.searching }
   /// 聊天记录的筛选（发送者、会话、时间、类型、排序），和 iOS 共用。
-  private(set) var filter = MessageSearchFilter()
+  var filter: MessageSearchFilter { pager.filter }
   /// 更早的结果（滚到底继续翻）。
-  private(set) var next: Qqbridge_V1_SearchCursor?
-  private(set) var isLoadingMore = false
-  private var searchError: String?
+  var next: Qqbridge_V1_SearchCursor? { pager.next }
+  var isLoadingMore: Bool { pager.loadingMore }
+  /// 翻页失败：以前 try? 吞掉了、也没有重试入口（C-9）；现在保留已有结果，结果末尾给重试。
+  var moreError: String? { pager.moreFailed }
+  private var searchError: String? { pager.failed }
   private var contactError: String?
   private var failedContact: Qqbridge_V1_Peer?
   private(set) var selected: ResultID?
@@ -54,8 +56,7 @@ final class MacSidebarSearchViewModel {
   @ObservationIgnored private let service: any MacSearchService
   @ObservationIgnored private weak var dialogSource: (any MacDialogSource)?
   @ObservationIgnored private let opening = MacChatOpenRequest()
-  @ObservationIgnored private var task: Task<Void, Never>?
-  @ObservationIgnored private var generation = UUID()
+  @ObservationIgnored private let pager: MessageSearchPager
   private var contacts: [Qqbridge_V1_Peer] = []
   /// 服务端找到的群成员等（2026-11-13 用户要求搜索包含群里的人）；失败不报错，只是没有这一组。
   private var people: [Qqbridge_V1_PersonHit] = []
@@ -69,9 +70,9 @@ final class MacSidebarSearchViewModel {
   init(service: any MacSearchService, dialogs: any MacDialogSource) {
     self.service = service
     self.dialogSource = dialogs
+    pager = MessageSearchPager(source: MacSidebarMessageSource(service: service), pageSize: 50)
   }
   deinit {
-    task?.cancel()
     peopleTask?.cancel()
   }
 
@@ -85,7 +86,7 @@ final class MacSidebarSearchViewModel {
 
   func update(filter: MessageSearchFilter) {
     guard filter != self.filter else { return }
-    self.filter = filter
+    pager.filter = filter
     run(term, force: true)
   }
 
@@ -94,19 +95,12 @@ final class MacSidebarSearchViewModel {
 
   /// 最后一条聊天记录出现时翻下一页。
   func loadMore() {
-    guard let before = next, !isLoading, !isLoadingMore else { return }
-    let id = generation, term = term, filter = filter
-    isLoadingMore = true
-    Task { [weak self, service] in
-      let page = try? await service.searchMessages(term, filter: filter, before: before, limit: 50)
-      guard let self, self.generation == id else { return }
-      self.isLoadingMore = false
-      guard let page else { return }
-      var seen = Set(self.messages.map(\.searchKey))
-      self.messages += page.messages.filter { seen.insert($0.searchKey).inserted }
-      self.next = page.hasNext && !page.messages.isEmpty ? page.next : nil
-    }
+    guard moreError == nil else { return }
+    pager.startLoadMore()
   }
+
+  /// 翻页失败后点「重试加载更多」。
+  func retryMore() { pager.startLoadMore() }
 
   func retry() {
     guard openingKey == nil else { return }
@@ -167,6 +161,8 @@ final class MacSidebarSearchViewModel {
   var retryTitle: String { failedContact == nil ? "重试搜索" : "重新打开会话" }
   var canRetry: Bool { error != nil && openingKey == nil }
   var showsEmptyState: Bool { isActive && !isLoading && error == nil && groups.isEmpty && (!term.isEmpty || filter.allowsEmptyQuery(chatId: 0)) }
+  /// 只有筛选、没有关键词时的空结果文案和其他入口一致（C-11）。
+  var emptyStateIsFilterOnly: Bool { term.isEmpty }
 
   var groups: [Group] {
     guard isActive else { return [] }
@@ -204,7 +200,7 @@ final class MacSidebarSearchViewModel {
                     subtitle: "\(service.senderName(message))：\(preview)",
                     trailing: Format.listTime(message.time),
                     avatar: MacAvatar(sha256: chat?.peer?.avatarSha256, title: title, seed: chat?.dialog.peerID ?? message.chatID),
-                    subtitleLines: 3, highlight: term.isEmpty ? nil : term, media: hasMedia ? message : nil)
+                    subtitleLines: 3, highlight: (pager.searched ?? "").isEmpty ? nil : pager.searched, media: hasMedia ? message : nil)
     }
     if !found.isEmpty { groups.append(Group(title: "聊天记录", results: found)) }
     return groups
@@ -232,8 +228,6 @@ final class MacSidebarSearchViewModel {
   }
 
   private func run(_ next: String, force: Bool = false) {
-    task?.cancel()
-    task = nil
     if next != term || next.isEmpty {
       dialogOrder = next.isEmpty ? nil : dialogSource?.items.map(\.id)
       peopleTask?.cancel()
@@ -248,35 +242,11 @@ final class MacSidebarSearchViewModel {
       }
     }
     cancelOpening()
-    let id = UUID()
-    generation = id
     term = next
     selected = nil
-    messages = []
-    self.next = nil
-    isLoadingMore = false
-    searchError = nil
-    let canSearchMessages = !next.isEmpty || filter.allowsEmptyQuery(chatId: 0)
     contacts = next.isEmpty ? [] : service.localContacts()
-    guard canSearchMessages else { isLoading = false; return }
-    isLoading = true
-    let filter = filter
-    task = Task { [weak self, service] in
-      do {
-        if !force { try await Task.sleep(for: .milliseconds(300)) }
-        let page = try await service.searchMessages(next, filter: filter, before: nil, limit: 50)
-        guard let self, self.generation == id, !Task.isCancelled else { return }
-        self.messages = page.messages
-        self.next = page.hasNext ? page.next : nil
-        self.isLoading = false
-        self.task = nil
-      } catch {
-        guard let self, self.generation == id, !Task.isCancelled else { return }
-        self.searchError = LoadState.describe(error)
-        self.isLoading = false
-        self.task = nil
-      }
-    }
+    // 不能搜时 start 自己会 reset（清掉旧结果和错误）。
+    pager.start(next, debounce: force ? nil : .milliseconds(300))
   }
 
   private func open(_ peer: Qqbridge_V1_Peer) {
@@ -298,5 +268,13 @@ final class MacSidebarSearchViewModel {
     opening.cancel()
     contactError = nil
     failedContact = nil
+  }
+}
+
+/// 把侧栏的 MacSearchService 接到共用分页器上（每页 50 条，保持原来的侧栏行为）。
+private struct MacSidebarMessageSource: MessageSearchSource {
+  let service: any MacSearchService
+  func page(query: String, filter: MessageSearchFilter, chatId: Int64, before: Qqbridge_V1_SearchCursor?, limit: Int) async throws -> Qqbridge_V1_SearchMessagesResponse {
+    try await service.searchMessages(query, filter: filter, before: before, limit: limit)
   }
 }

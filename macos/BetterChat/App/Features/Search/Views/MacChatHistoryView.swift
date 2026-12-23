@@ -95,22 +95,12 @@ struct MacChatHistoryView: View {
     }
   }
 
+  /// 和 iOS 同一套发送人规则（灰条显示「提示」，C-12）。
   private func senderName(_ message: Qqbridge_V1_Message) -> String {
-    guard let dialog = try? session.store.dialog(chatId: viewModel.chatID) else { return String(message.senderID) }
-    if message.senderID == (try? session.store.selfUin(qqAccountId: dialog.qqAccountID)) { return "我" }
-    if !message.senderName.isEmpty { return message.senderName }
-    return (try? session.store.userName(qqAccountId: dialog.qqAccountID, userId: message.senderID)) ?? String(message.senderID)
+    MessageSearchPager.senderName(message, session: session)
   }
 
   private func highlighted(_ text: String) -> AttributedString {
-    var result = AttributedString(text)
-    guard let term = viewModel.searched, !term.isEmpty else { return result }
-    var start = result.startIndex
-    while let range = result[start...].range(of: term, options: .caseInsensitive) {
-      result[range].foregroundColor = .accentColor
-      result[range].font = .subheadline.bold()
-      start = range.upperBound
-    }
-    return result
+    SearchHighlight.apply(text, query: viewModel.searched, font: .subheadline.bold())
   }
 }

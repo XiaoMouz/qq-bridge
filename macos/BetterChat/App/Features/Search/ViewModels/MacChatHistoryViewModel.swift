@@ -2,120 +2,59 @@ import Foundation
 import Observation
 import QQBridgeProto
 
-/// 会话 ID 在页面生命周期内固定；取消与代次共同隔离修改关键词、离开页面后的迟到结果。
+/// 会话 ID 在页面生命周期内固定；分页、取消和代次隔离都交给共用的 MessageSearchPager（2026-12-23 统一），
+/// 这里只保留页面自己的关键词和对外接口。
 @MainActor
 @Observable
 final class MacChatHistoryViewModel {
   let chatID: Int64
   private(set) var query = ""
-  private(set) var results: [Qqbridge_V1_Message] = []
-  private(set) var searched: String?
-  private(set) var isSearching = false
-  private(set) var error: String?
-  private(set) var isLoadingMore = false
-  private(set) var moreError: String?
-  private(set) var next: Qqbridge_V1_SearchCursor?
+  var results: [Qqbridge_V1_Message] { pager.results }
+  var searched: String? { pager.searched }
+  var isSearching: Bool { pager.searching }
+  var error: String? { pager.failed }
+  var isLoadingMore: Bool { pager.loadingMore }
+  var moreError: String? { pager.moreFailed }
+  var next: Qqbridge_V1_SearchCursor? { pager.next }
   /// 筛选（发送者、时间、类型、排序），和 iOS 共用 MessageSearchFilter。
-  private(set) var filter = MessageSearchFilter()
-  /// 结果对应的筛选（翻页沿用它）。
-  @ObservationIgnored private var searchedFilter = MessageSearchFilter()
-  @ObservationIgnored private let service: any MacChatHistoryService
-  @ObservationIgnored private var task: Task<Void, Never>?
-  @ObservationIgnored private var generation = UUID()
+  var filter: MessageSearchFilter { pager.filter }
+  @ObservationIgnored private let pager: MessageSearchPager
 
   init(chatID: Int64, service: any MacChatHistoryService) {
     self.chatID = chatID
-    self.service = service
+    pager = MessageSearchPager(source: MacChatHistorySource(service: service), chatId: chatID)
   }
-  deinit { task?.cancel() }
 
-  var canSearch: Bool {
-    chatID > 0 && (!query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || filter.allowsEmptyQuery(chatId: chatID))
-  }
+  var canSearch: Bool { chatID > 0 && pager.canSearch(query) }
 
   /// 改了筛选：搜过或者条件本身就能搜时立即重搜。
   func updateFilter(_ filter: MessageSearchFilter) {
-    guard self.filter != filter else { return }
-    self.filter = filter
-    if canSearch { search() } else { cancel(); results = []; searched = nil; next = nil }
+    guard pager.filter != filter else { return }
+    pager.filter = filter
+    if canSearch { search() } else { pager.reset() }
   }
 
   func updateQuery(_ query: String) {
     guard self.query != query else { return }
-    cancel()
     self.query = query
-    results = []
-    searched = nil
-    error = nil
-    moreError = nil
-    next = nil
+    pager.reset()
   }
 
   func search() {
+    // chatID 无效时不能退化成全局搜索。
     guard canSearch else { return }
-    cancel()
-    results = []
-    next = nil
-    moreError = nil
-    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    let id = generation
-    let used = filter
-    isSearching = true
-    error = nil
-    task = Task { [weak self, service, chatID] in
-      do {
-        let page = try await service.search(chatID: chatID, query: term, filter: used, before: nil)
-        guard let self, !Task.isCancelled, generation == id else { return }
-        // 即使服务端异常返回其他会话，也不允许详情页展示或跳转到其他会话的结果。
-        results = page.messages.filter { $0.chatID == chatID }
-        next = page.hasNext ? page.next : nil
-        searched = term
-        searchedFilter = used
-        isSearching = false
-        task = nil
-      } catch {
-        guard let self, !Task.isCancelled, generation == id else { return }
-        results = []
-        self.error = LoadState.describe(error)
-        isSearching = false
-        task = nil
-      }
-    }
+    pager.start(query)
   }
 
-  func loadMore() {
-    guard !isSearching, !isLoadingMore, let before = next, let term = searched else { return }
-    let id = generation
-    let used = searchedFilter
-    isLoadingMore = true
-    moreError = nil
-    task = Task { [weak self, service, chatID] in
-      do {
-        let page = try await service.search(chatID: chatID, query: term, filter: used, before: before)
-        guard let self, !Task.isCancelled, generation == id else { return }
-        var seen = Set(results.map(\.seq))
-        results += page.messages.filter { $0.chatID == chatID && seen.insert($0.seq).inserted }
-        if page.hasNext, page.next == before {
-          moreError = "搜索未能继续，请重试"
-        } else {
-          next = page.hasNext ? page.next : nil
-        }
-        isLoadingMore = false
-        task = nil
-      } catch {
-        guard let self, !Task.isCancelled, generation == id else { return }
-        moreError = LoadState.describe(error)
-        isLoadingMore = false
-        task = nil
-      }
-    }
-  }
+  func loadMore() { pager.startLoadMore() }
 
-  func cancel() {
-    generation = UUID()
-    task?.cancel()
-    task = nil
-    isSearching = false
-    isLoadingMore = false
+  func cancel() { pager.stop() }
+}
+
+/// 把 Mac 会话内查找的 Service 接到共用分页器上。
+private struct MacChatHistorySource: MessageSearchSource {
+  let service: any MacChatHistoryService
+  func page(query: String, filter: MessageSearchFilter, chatId: Int64, before: Qqbridge_V1_SearchCursor?, limit: Int) async throws -> Qqbridge_V1_SearchMessagesResponse {
+    try await service.search(chatID: chatId, query: query, filter: filter, before: before)
   }
 }

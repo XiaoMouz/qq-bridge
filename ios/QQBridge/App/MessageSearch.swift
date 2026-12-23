@@ -3,7 +3,42 @@
 import Observation
 import QQBridgeKit
 import QQBridgeProto
+import SwiftUI
 
+/// 聊天记录从哪里查：iOS 直接调 session.api，Mac 的两个页面经各自的 Service，测试里换成假的。
+@MainActor
+protocol MessageSearchSource {
+  func page(query: String, filter: MessageSearchFilter, chatId: Int64, before: Qqbridge_V1_SearchCursor?, limit: Int) async throws -> Qqbridge_V1_SearchMessagesResponse
+}
+
+/// 组装 SearchMessages 请求的唯一一份（以前 iOS、Mac 侧栏、Mac 会话内查找各写一遍）。
+enum MessageSearchRequest {
+  /// 预设的会话（chatId ≠ 0）最后写入，用户筛选里的会话改不掉它。
+  static func make(query: String, filter: MessageSearchFilter, chatId: Int64, before: Qqbridge_V1_SearchCursor?, limit: Int) -> Qqbridge_V1_SearchMessagesRequest {
+    var req = Qqbridge_V1_SearchMessagesRequest()
+    req.query = query
+    filter.apply(to: &req)
+    if chatId != 0 {
+      req.chatID = chatId
+      req.chatIds = []
+      req.excludeChatIds = []
+    }
+    req.limit = UInt32(limit)
+    if let before { req.before = before }
+    return req
+  }
+}
+
+struct SessionMessageSearchSource: MessageSearchSource {
+  let session: Session
+  func page(query: String, filter: MessageSearchFilter, chatId: Int64, before: Qqbridge_V1_SearchCursor?, limit: Int) async throws -> Qqbridge_V1_SearchMessagesResponse {
+    let req = MessageSearchRequest.make(query: query, filter: filter, chatId: chatId, before: before, limit: limit)
+    return try await session.api.messages.searchMessages(request: req, headers: session.api.headers).get()
+  }
+}
+
+/// 聊天记录搜索的分页：iOS 全局搜索、iOS / Mac 会话内查找、Mac 侧栏共用这一份（2026-12-23 统一）。
+/// 当前请求的 Task 存下来，新搜索、取消、重置时取消它；代次再挡一层，服务端不理取消时迟到的结果也不会落下。
 @MainActor @Observable
 final class MessageSearchPager {
   private(set) var results: [Qqbridge_V1_Message] = []
@@ -11,7 +46,10 @@ final class MessageSearchPager {
   private(set) var searched: String?
   private(set) var searching = false
   private(set) var loadingMore = false
+  /// 首页失败（没有结果可显示）。
   private(set) var failed: String?
+  /// 翻页失败：已有结果保留，游标不动，可以重试。
+  private(set) var moreFailed: String?
   private(set) var next: Qqbridge_V1_SearchCursor?
   var hasMore: Bool { next != nil }
 
@@ -20,95 +58,158 @@ final class MessageSearchPager {
   /// 上一次真正查的筛选（结果对应的那一份）。
   private(set) var searchedFilter = MessageSearchFilter()
 
-  @ObservationIgnored private let session: Session
-  /// 0 = 全部会话。
+  @ObservationIgnored private let source: any MessageSearchSource
+  @ObservationIgnored private let session: Session?
+  /// 0 = 全部会话；否则是入口给的预设，请求一定带上，返回别的会话的结果丢掉。
   let chatId: Int64
+  let pageSize: Int
   @ObservationIgnored private var generation = 0
   @ObservationIgnored private var seen = Set<String>()
+  @ObservationIgnored private var task: Task<Void, Never>?
 
-  init(session: Session, chatId: Int64 = 0) {
+  convenience init(session: Session, chatId: Int64 = 0, pageSize: Int = 100) {
+    self.init(source: SessionMessageSearchSource(session: session), session: session, chatId: chatId, pageSize: pageSize)
+  }
+
+  init(source: any MessageSearchSource, session: Session? = nil, chatId: Int64 = 0, pageSize: Int = 100) {
+    self.source = source
     self.session = session
     self.chatId = chatId
+    self.pageSize = pageSize
   }
+  deinit { task?.cancel() }
 
   /// 能不能搜：有关键词，或者在限定的会话里有筛选条件（服务端不带关键词时只在指定会话里查）。
   func canSearch(_ query: String) -> Bool {
-    !query.trimmingCharacters(in: .whitespaces).isEmpty || filter.allowsEmptyQuery(chatId: chatId)
+    !Self.trim(query).isEmpty || filter.allowsEmptyQuery(chatId: chatId)
   }
 
   /// 结果是不是这次的关键词和筛选查出来的。
   func isCurrent(_ query: String) -> Bool {
-    searched == query.trimmingCharacters(in: .whitespaces) && searchedFilter == filter
+    searched == Self.trim(query) && searchedFilter == filter
   }
 
+  /// 查第一页并等它结束（iOS 界面在 Task 里调用）。
   func search(_ query: String) async {
-    let q = query.trimmingCharacters(in: .whitespaces)
-    guard canSearch(q) else { return reset() }
-    let used = filter
-    generation += 1
-    let request = generation
-    searching = true
+    await start(query)?.value
+  }
+
+  /// 查第一页；debounce 不为空时先等一会儿（打字时自动搜），期间再调用会取消前一次。
+  @discardableResult
+  func start(_ query: String, debounce: Duration? = nil) -> Task<Void, Never>? {
+    let q = Self.trim(query)
+    guard canSearch(q) else { reset(); return nil }
+    stop()
+    let id = generation
+    let shown = filter, used = requestFilter
+    results = []
+    next = nil
+    seen = []
     failed = nil
-    defer { if request == generation { searching = false } }
-    do {
-      let page = try await fetch(q, filter: used, before: nil)
-      guard request == generation else { return }
-      results = page.messages
-      seen = Set(page.messages.map(\.searchKey))
-      next = page.hasNext ? page.next : nil
-      searched = q
-      searchedFilter = used
-    } catch {
-      guard request == generation else { return }
-      results = []
-      next = nil
-      failed = LoadState.describe(error)
+    moreFailed = nil
+    searching = true
+    let task = Task { [weak self] in
+      if let debounce { try? await Task.sleep(for: debounce) }
+      guard let self, !Task.isCancelled, self.generation == id else { return }
+      do {
+        let page = try await self.source.page(query: q, filter: used, chatId: self.chatId, before: nil, limit: self.pageSize)
+        guard !Task.isCancelled, self.generation == id else { return }
+        let fresh = self.accept(page.messages)
+        self.results = fresh
+        self.next = page.hasNext && !page.messages.isEmpty ? page.next : nil
+        self.searched = q
+        self.searchedFilter = shown
+      } catch {
+        guard !Task.isCancelled, self.generation == id else { return }
+        self.results = []
+        self.failed = LoadState.describe(error)
+      }
+      self.searching = false
+      self.task = nil
     }
+    self.task = task
+    return task
   }
 
   /// 列表滚到最后一条时调用。
   func loadMore() async {
-    guard let q = searched, let cursor = next, !loadingMore, !searching else { return }
-    let request = generation
+    await startLoadMore()?.value
+  }
+
+  @discardableResult
+  func startLoadMore() -> Task<Void, Never>? {
+    guard let q = searched, let cursor = next, !loadingMore, !searching else { return nil }
+    let id = generation
+    let used = Self.request(searchedFilter, chatId: chatId)
     loadingMore = true
-    defer { if request == generation { loadingMore = false } }
-    do {
-      let page = try await fetch(q, filter: searchedFilter, before: cursor)
-      guard request == generation else { return }
-      let fresh = page.messages.filter { seen.insert($0.searchKey).inserted }
-      results += fresh
-      next = page.hasNext && !page.messages.isEmpty ? page.next : nil
-    } catch {
-      // 翻页失败不清空已有结果；保留游标，下次滚到底再试。
-      guard request == generation else { return }
-      failed = LoadState.describe(error)
+    moreFailed = nil
+    let task = Task { [weak self] in
+      guard let self else { return }
+      do {
+        let page = try await self.source.page(query: q, filter: used, chatId: self.chatId, before: cursor, limit: self.pageSize)
+        guard !Task.isCancelled, self.generation == id else { return }
+        self.results += self.accept(page.messages)
+        if page.hasNext, page.next == cursor {
+          // 游标没前进：再翻还是同一页。保留游标，让用户重试，不当作翻完了。
+          self.moreFailed = "搜索未能继续，请重试"
+        } else {
+          self.next = page.hasNext && !page.messages.isEmpty ? page.next : nil
+        }
+      } catch {
+        guard !Task.isCancelled, self.generation == id else { return }
+        // 翻页失败不清空已有结果；保留游标，可以重试。
+        self.moreFailed = LoadState.describe(error)
+      }
+      self.loadingMore = false
+      self.task = nil
     }
+    self.task = task
+    return task
+  }
+
+  /// 停掉正在进行的请求，已有结果保留（离开页面时）。
+  func stop() {
+    generation += 1
+    task?.cancel()
+    task = nil
+    searching = false
+    loadingMore = false
   }
 
   func reset() {
-    generation += 1
+    stop()
     results = []
     searched = nil
-    searching = false
-    loadingMore = false
     failed = nil
+    moreFailed = nil
     next = nil
     seen = []
     searchedFilter = MessageSearchFilter()
   }
 
-  private func fetch(_ q: String, filter: MessageSearchFilter, before: Qqbridge_V1_SearchCursor?) async throws -> Qqbridge_V1_SearchMessagesResponse {
-    var req = Qqbridge_V1_SearchMessagesRequest()
-    req.query = q
-    filter.apply(to: &req)
-    req.chatID = chatId
-    req.limit = 100
-    if let before { req.before = before }
-    return try await session.api.messages.searchMessages(request: req, headers: session.api.headers).get()
+  private static func trim(_ q: String) -> String { q.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+  private var requestFilter: MessageSearchFilter { Self.request(filter, chatId: chatId) }
+
+  /// 限定了会话时用户筛选里的会话不起作用（预设优先）。
+  private static func request(_ filter: MessageSearchFilter, chatId: Int64) -> MessageSearchFilter {
+    guard chatId != 0 else { return filter }
+    var f = filter
+    f.chats = []
+    f.chatsMode = .only
+    return f
+  }
+
+  /// 去重；限定会话时即使服务端返回了别的会话也不显示、不跳转。
+  private func accept(_ messages: [Qqbridge_V1_Message]) -> [Qqbridge_V1_Message] {
+    messages.filter { (chatId == 0 || $0.chatID == chatId) && seen.insert($0.searchKey).inserted }
   }
 
   /// 结果里显示的发送人：自己的显示「我」，群里优先群名片（消息里带的），再退到本地资料的名字和号码。
-  func senderName(_ m: Qqbridge_V1_Message) -> String { Self.senderName(m, session: session) }
+  func senderName(_ m: Qqbridge_V1_Message) -> String {
+    guard let session else { return m.senderName.isEmpty ? String(m.senderID) : m.senderName }
+    return Self.senderName(m, session: session)
+  }
 
   /// Mac 侧栏搜索也用这一份（同一套「我 / 群名片 / 本地名字 / 号码」顺序）。
   static func senderName(_ m: Qqbridge_V1_Message, session: Session) -> String {
@@ -120,6 +221,32 @@ final class MessageSearchPager {
     if m.senderID == (try? session.store.selfUin(qqAccountId: d.qqAccountID)) { return "我" }
     if !m.senderName.isEmpty { return m.senderName }
     return (try? session.store.userName(qqAccountId: d.qqAccountID, userId: m.senderID)) ?? String(m.senderID)
+  }
+}
+
+/// 搜索结果里高亮关键词：iOS / Mac 的会话内查找、全局搜索、Mac 侧栏共用（以前写了两份）。
+enum SearchHighlight {
+  /// 要高亮的词：按空格拆开，去掉服务端语法里的 OR 和「-词」（排除的词不会出现在结果里），C-15。
+  static func terms(_ query: String) -> [String] {
+    query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+      .filter { $0 != "OR" && !$0.hasPrefix("-") }
+      .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\"()")) }
+      .filter { !$0.isEmpty }
+  }
+
+  /// 文字里出现的每个关键词换上 font，color 不为 nil 时同时着色。
+  static func apply(_ text: String, query: String?, font: Font, color: Color? = .accentColor) -> AttributedString {
+    var out = AttributedString(text)
+    guard let query else { return out }
+    for term in terms(query) {
+      var from = out.startIndex
+      while from < out.endIndex, let r = out[from...].range(of: term, options: .caseInsensitive) {
+        out[r].font = font
+        if let color { out[r].foregroundColor = color }
+        from = r.upperBound
+      }
+    }
+    return out
   }
 }
 

@@ -69,7 +69,7 @@ private struct ChatSearchList: View {
       List {
         ForEach(pager.results, id: \.searchKey) { m in resultRow(m) }
         if pager.hasMore || pager.loadingMore {
-          SearchMoreRow(loading: pager.loadingMore, failed: pager.failed) { Task { await pager.loadMore() } }
+          SearchMoreRow(loading: pager.loadingMore, failed: pager.moreFailed) { Task { await pager.loadMore() } }
         }
       }
       .listStyle(.plain)
@@ -141,15 +141,7 @@ private struct ChatSearchList: View {
   }
 
   private func highlighted(_ text: String) -> AttributedString {
-    var out = AttributedString(text)
-    guard let key = pager.searched, !key.isEmpty else { return out }
-    var from = out.startIndex
-    while let r = out[from...].range(of: key, options: .caseInsensitive) {
-      out[r].foregroundColor = .accentColor
-      out[r].font = .subheadline.bold()
-      from = r.upperBound
-    }
-    return out
+    SearchHighlight.apply(text, query: pager.searched, font: .subheadline.bold())
   }
 }
 #endif
