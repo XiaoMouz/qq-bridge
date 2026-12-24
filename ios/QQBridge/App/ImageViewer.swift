@@ -100,16 +100,19 @@ struct ImageViewer: View {
     }
     .confirmationDialog("编辑好的图片", isPresented: Binding(get: { edited != nil }, set: { if !$0 { edited = nil } }), titleVisibility: .visible) {
       if let url = edited {
-        Button("发送到这个聊天") { Task { await sendEdited(url, to: chatId) } }
+        Button("发送到这个聊天") { Task { await sendEdited(url, to: [chatId]) } }
         Button("转发给…") { forwarding = .file(url) }
         Button("保存到相册") { Task { await saveToPhotos(url) } }
       }
     }
     #endif
     .sheet(item: $forwarding) { payload in
-      ChatPicker(session: session) { chat in
+      ChatPicker(session: session, onPickMany: { chats in
         forwarding = nil
-        Task { await forward(payload, to: chat) }
+        Task { await forward(payload, to: chats) }
+      }) { chat in
+        forwarding = nil
+        Task { await forward(payload, to: [chat]) }
       }
     }
   }
@@ -322,32 +325,56 @@ struct ImageViewer: View {
     }
   }
 
-  private func forward(_ payload: ForwardPayload, to chat: Int64) async {
+  private func forward(_ payload: ForwardPayload, to chats: [Int64]) async {
     switch payload {
     case .sha(let sha):
-      var seg = Qqbridge_V1_OutgoingSegment()
-      seg.image.sha256 = sha
-      do {
-        try await session.sender.send(chatId: chat, segments: [seg])
-        forwarded(to: chat)
-      } catch {
-        show("转发失败：\(error.localizedDescription)")
-      }
+      await send(sha: sha, to: chats, edited: false)
     case .file(let url):
-      await sendEdited(url, to: chat)
+      await sendEdited(url, to: chats)
     }
   }
 
-  private func sendEdited(_ url: URL, to chat: Int64) async {
+  /// 编辑好的图片：只上传一次，同一个 sha256 发到每个会话。
+  private func sendEdited(_ url: URL, to chats: [Int64]) async {
+    let sha: String
     do {
       let data = try Data(contentsOf: url)
-      let uploaded = try await session.api.upload(data, mime: ImageFile.mime(of: url), name: url.lastPathComponent)
-      var seg = Qqbridge_V1_OutgoingSegment()
-      seg.image.sha256 = uploaded.sha256
-      try await session.sender.send(chatId: chat, segments: [seg])
-      if chat == chatId { show("已发送") } else { forwarded(to: chat) }
+      sha = try await session.api.upload(data, mime: ImageFile.mime(of: url), name: url.lastPathComponent).sha256
     } catch {
       show("发送失败：\(error.localizedDescription)")
+      return
+    }
+    await send(sha: sha, to: chats, edited: true)
+  }
+
+  /// 把服务端已有的图片发到这些会话；有失败的照样发完其余的，最后汇总提示。
+  /// edited：编辑好的图片发回当前会话时提示「已发送」（转发原图一律提示「已转发到」）。
+  private func send(sha: String, to chats: [Int64], edited: Bool) async {
+    let failure = edited ? "发送失败" : "转发失败"
+    var seg = Qqbridge_V1_OutgoingSegment()
+    seg.image.sha256 = sha
+    var sent: [Int64] = []
+    var lastError: (any Error)?
+    for chat in chats {
+      do {
+        try await session.sender.send(chatId: chat, segments: [seg])
+        sent.append(chat)
+      } catch {
+        lastError = error
+      }
+    }
+    if let lastError {
+      let prefix = chats.count > 1 ? "\(chats.count - sent.count) 个会话\(failure)" : failure
+      show("\(prefix)：\(lastError.localizedDescription)")
+      // 部分成功：查看器里留着失败提示，App 底部提示成功了几个。
+      if !sent.isEmpty { model.showToast(AppToast(text: "已转发到 \(sent.count) 个会话")) }
+      return
+    }
+    if sent.count > 1 {
+      show("已转发到 \(sent.count) 个会话")
+      model.showToast(AppToast(text: "已转发到 \(sent.count) 个会话"))
+    } else if let chat = sent.first {
+      if edited, chat == chatId { show("已发送") } else { forwarded(to: chat) }
     }
   }
 
@@ -686,12 +713,15 @@ private struct CanvasView: UIViewRepresentable {
 // MARK: - 选会话
 
 /// 转发：选一个会话（置顶在前，其余按最近）。搜索时除了已有的会话，也搜全部好友和群聊（没有会话的选中时新建）。
+/// 给了 onPickMany 时右上角有「多选」：勾选多个（最多 20 个）后一起交出，没有会话的好友 / 群在点「发送」时再建会话。
 struct ChatPicker: View {
   let session: Session
   var title = "转发给"
   /// 弹出框里不要「取消」（点别处就收起）。
   var showsCancel = true
   var onCancel: (() -> Void)? = nil
+  /// 多选后点「发送」：按选中顺序交出会话 id（已去重）。不给就没有「多选」。
+  var onPickMany: (([Int64]) -> Void)? = nil
   let onPick: (Int64) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var items: [DialogItem] = []
@@ -710,6 +740,10 @@ struct ChatPicker: View {
   @State private var openTask: Task<Void, Never>?
   #endif
   @State private var error: String?
+  @State private var multi = false
+  @State private var selection = ForwardSelection()
+  /// 多选发送前给好友 / 群建会话：页面关掉时取消，迟到的结果不再触发 onPickMany。
+  @State private var sendTask: Task<Void, Never>?
   /// Mac 上这一页在窗口级弹窗里，不一定带着 AppModel 环境：直接用共享的那份。
   private var history: SearchHistory { SearchHistory.shared }
 
@@ -725,9 +759,10 @@ struct ChatPicker: View {
         }
         Section {
           ForEach(filtered) { item in
-            Button { recordQuery(); onPick(item.id) } label: {
-              row(sha: item.peer?.avatarSha256, title: item.title, seed: item.dialog.peerID, pinned: item.dialog.pinned, loading: false)
+            Button { tap(.chat(item.id)) } label: {
+              row(.chat(item.id), sha: item.peer?.avatarSha256, title: item.title, seed: item.dialog.peerID, pinned: item.dialog.pinned, loading: false)
             }
+            .accessibilityAddTraits(isSelected(.chat(item.id)) ? .isSelected : [])
           }
         } header: {
           if !q.isEmpty { Text("会话") }
@@ -735,9 +770,10 @@ struct ChatPicker: View {
         if !matchedFriends.isEmpty {
           Section("好友") {
             ForEach(matchedFriends, id: \.peerID) { p in
-              Button { choose(.friend, p.peerID) } label: {
-                row(sha: p.avatarSha256.isEmpty ? avatars.sha256[p.peerID] : p.avatarSha256, title: p.remark.isEmpty ? p.name : "\(p.remark)（\(p.name)）", seed: p.peerID, pinned: false, loading: isOpening(.friend, p.peerID))
+              Button { tap(.friend(p.peerID)) } label: {
+                row(.friend(p.peerID), sha: p.avatarSha256.isEmpty ? avatars.sha256[p.peerID] : p.avatarSha256, title: p.remark.isEmpty ? p.name : "\(p.remark)（\(p.name)）", seed: p.peerID, pinned: false, loading: isOpening(.friend, p.peerID))
               }
+              .accessibilityAddTraits(isSelected(.friend(p.peerID)) ? .isSelected : [])
               .onAppear { if p.avatarSha256.isEmpty { avatars.want(p.peerID, session: session) } }
             }
           }
@@ -745,9 +781,10 @@ struct ChatPicker: View {
         if !matchedGroups.isEmpty {
           Section("群聊") {
             ForEach(matchedGroups, id: \.peerID) { p in
-              Button { choose(.group, p.peerID) } label: {
-                row(sha: p.avatarSha256.isEmpty ? avatars.groupSha256[p.peerID] : p.avatarSha256, title: p.name, seed: p.peerID, pinned: false, loading: isOpening(.group, p.peerID))
+              Button { tap(.group(p.peerID)) } label: {
+                row(.group(p.peerID), sha: p.avatarSha256.isEmpty ? avatars.groupSha256[p.peerID] : p.avatarSha256, title: p.name, seed: p.peerID, pinned: false, loading: isOpening(.group, p.peerID))
               }
+              .accessibilityAddTraits(isSelected(.group(p.peerID)) ? .isSelected : [])
               .onAppear { if p.avatarSha256.isEmpty { avatars.wantGroup(p.peerID, session: session) } }
             }
           }
@@ -757,7 +794,10 @@ struct ChatPicker: View {
         }
       }
       .listStyle(.plain)
-      .disabled(isOpening)
+      .disabled(isOpening || sendTask != nil)
+      .safeAreaBar(edge: .bottom) {
+        if multi { multiBar }
+      }
       .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索会话、好友、群聊")
       .navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)
@@ -769,6 +809,9 @@ struct ChatPicker: View {
               .keyboardShortcut(.cancelAction)
               #endif
           }
+        }
+        if onPickMany != nil {
+          ToolbarItem(placement: .confirmationAction) { multiToggle }
         }
       }
       .alert("打不开这个会话", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } }), presenting: error) { _ in
@@ -786,16 +829,23 @@ struct ChatPicker: View {
       // 好友、群聊列表一打开就在后台拉（搜索时直接用）。
       .task { await loadContacts() }
       #if targetEnvironment(macCatalyst)
-      .onDisappear { openRequest.cancel() }
+      .onDisappear { openRequest.cancel(); cancelSend() }
       .onChange(of: query) { _, _ in openRequest.cancel() }
       #else
-      .onDisappear { openTask?.cancel(); openTask = nil }
+      .onDisappear { openTask?.cancel(); openTask = nil; cancelSend() }
       #endif
     }
   }
 
-  private func row(sha: String?, title: String, seed: Int64, pinned: Bool, loading: Bool) -> some View {
-    HStack(spacing: 12) {
+  private func row(_ target: ForwardTarget, sha: String?, title: String, seed: Int64, pinned: Bool, loading: Bool) -> some View {
+    let selected = isSelected(target)
+    return HStack(spacing: 12) {
+      if multi {
+        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+          .font(.title3)
+          .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+          .accessibilityHidden(true)
+      }
       AvatarView(sha256: sha, title: title, seed: seed, size: 40)
       Text(title).lineLimit(1).foregroundStyle(.primary)
       Spacer()
@@ -805,6 +855,89 @@ struct ChatPicker: View {
         Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary)
       }
     }
+    // 选满 20 个：没选的行变淡，点了也不加（底栏有提示）。
+    .opacity(multi && selection.isFull && !selected ? 0.4 : 1)
+    .contentShape(Rectangle())
+  }
+
+  // MARK: 多选
+
+  private func isSelected(_ target: ForwardTarget) -> Bool { multi && selection.contains(target) }
+
+  private var multiToggle: some View {
+    Button(multi ? "单选" : "多选") {
+      withAnimation {
+        multi.toggle()
+        if !multi { selection.removeAll(); cancelSend() }
+      }
+    }
+    .disabled(isOpening)
+  }
+
+  private var multiBar: some View {
+    let count = selection.count
+    let sending = sendTask != nil
+    return HStack(spacing: 10) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text("已选 \(count) 个").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+        if selection.isFull {
+          Text("最多 \(ForwardSelection.limit) 个").font(.caption).foregroundStyle(.secondary)
+        }
+      }
+      Spacer()
+      if sending { ProgressView() }
+      Button(count > 0 ? "发送 (\(count))" : "发送", systemImage: "paperplane", action: sendMany)
+        .buttonStyle(.glassProminent)
+        .disabled(count == 0 || sending)
+    }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 10)
+  }
+
+  /// 点一行：多选时勾选 / 取消，否则和以前一样直接选这一个。
+  private func tap(_ target: ForwardTarget) {
+    if multi {
+      if !selection.contains(target) { recordQuery() }
+      selection.toggle(target)
+      return
+    }
+    switch target {
+    case .chat(let id): recordQuery(); onPick(id)
+    case .friend(let id): choose(.friend, id)
+    case .group(let id): choose(.group, id)
+    }
+  }
+
+  /// 多选发送：没有会话的好友 / 群先建会话，全部拿到 id 后一起交出。
+  private func sendMany() {
+    guard let onPickMany, !selection.isEmpty, sendTask == nil else { return }
+    let targets = selection.targets
+    let session = session
+    error = nil
+    sendTask = Task {
+      do {
+        let ids = try await ForwardSelection.resolve(targets) { target in
+          switch target {
+          case .chat(let id): return id
+          case .friend(let id): return try await DialogActions.openChat(session, scene: .friend, peerId: id)
+          case .group(let id): return try await DialogActions.openChat(session, scene: .group, peerId: id)
+          }
+        }
+        // 页面已关、退出多选（任务被取消）：结果作废。
+        guard !Task.isCancelled else { return }
+        sendTask = nil
+        onPickMany(ids)
+      } catch {
+        guard !Task.isCancelled else { return }
+        sendTask = nil
+        if !(error is CancellationError) { self.error = LoadState.describe(error) }
+      }
+    }
+  }
+
+  private func cancelSend() {
+    sendTask?.cancel()
+    sendTask = nil
   }
 
   private var q: String { query.trimmingCharacters(in: .whitespaces) }
@@ -882,6 +1015,7 @@ struct ChatPicker: View {
   }
 
   private func cancel() {
+    cancelSend()
     #if targetEnvironment(macCatalyst)
     // 点击取消时立即失效，不等表单关闭动画结束才阻止回调。
     openRequest.cancel()

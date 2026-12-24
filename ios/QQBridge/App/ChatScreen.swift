@@ -409,18 +409,25 @@ struct ChatScreen: View {
     }
     #if targetEnvironment(macCatalyst)
     // Mac：在右键的消息 / 点的按钮旁边弹出，点别处收起（以前是窗口中间的模态表单）。
-    .macPointerPopover(item: $pendingForward, size: CGSize(width: 360, height: 480),
+    // 高度多留出多选时的底栏。
+    .macPointerPopover(item: $pendingForward, size: CGSize(width: 360, height: 540),
                        anchorRect: { pending in pending.seqs.count == 1 ? bubbleFrames.windowFrame(pending.seqs[0]) : nil }) { pending in
-      ChatPicker(session: session, showsCancel: false) { target in
+      ChatPicker(session: session, showsCancel: false, onPickMany: { targets in
         pendingForward = nil
-        Task { await forward(pending, to: target) }
+        Task { await forward(pending, to: targets) }
+      }) { target in
+        pendingForward = nil
+        Task { await forward(pending, to: [target]) }
       }
     }
     #else
     .sheet(item: $pendingForward) { pending in
-      ChatPicker(session: session) { target in
+      ChatPicker(session: session, onPickMany: { targets in
         pendingForward = nil
-        Task { await forward(pending, to: target) }
+        Task { await forward(pending, to: targets) }
+      }) { target in
+        pendingForward = nil
+        Task { await forward(pending, to: [target]) }
       }
     }
     #endif
@@ -700,19 +707,25 @@ struct ChatScreen: View {
     .padding(.vertical, 10)
   }
 
-  private func forward(_ pending: PendingForward, to target: Int64) async {
+  /// 多个目标也只发一个请求（服务端一次最多 20 个会话）。
+  private func forward(_ pending: PendingForward, to targets: [Int64]) async {
+    guard let first = targets.first else { return }
     var req = Qqbridge_V1_ForwardMessagesRequest()
     req.fromChatID = chatId
     req.seqs = pending.seqs
-    req.toChatIds = [target]
+    req.toChatIds = targets
     req.bundle = pending.bundle
     do {
       let res = try await session.api.messages.forwardMessages(request: req, headers: session.api.headers).get()
       for entry in res.entries { try? session.store.upsertLocalOutbox(entry) }
       selection.end()
-      let name = (try? session.store.dialogItems(limit: 5000))?.first { $0.id == target }?.title ?? "会话"
       let what = pending.bundle ? "合并转发" : pending.seqs.count > 1 ? "\(pending.seqs.count) 条消息" : "消息"
-      model.showToast(AppToast(text: "已把\(what)转发到「\(name)」", chatId: target == chatId ? nil : target))
+      if targets.count > 1 {
+        model.showToast(AppToast(text: "已把\(what)转发到 \(targets.count) 个会话", chatId: nil))
+      } else {
+        let name = (try? session.store.dialogItems(limit: 5000))?.first { $0.id == first }?.title ?? "会话"
+        model.showToast(AppToast(text: "已把\(what)转发到「\(name)」", chatId: first == chatId ? nil : first))
+      }
     } catch {
       sendError = "转发失败：\(error)"
     }

@@ -181,10 +181,14 @@ struct GroupFilesView: View {
     .background { desktopPresentation }
     #else
     .sheet(isPresented: $showForward) {
-      ChatPicker(session: session) { chat in
+      ChatPicker(session: session, onPickMany: { chats in
         showForward = false
         let list = forwarding
-        Task { await forward(list, to: chat) }
+        Task { await forward(list, to: chats) }
+      }) { chat in
+        showForward = false
+        let list = forwarding
+        Task { await forward(list, to: [chat]) }
       }
     }
     .sheet(isPresented: $showMove) {
@@ -211,10 +215,14 @@ struct GroupFilesView: View {
       Group {
         switch presentation {
         case .forward:
-          ChatPicker(session: session, onCancel: { showForward = false }) { chat in
+          ChatPicker(session: session, onCancel: { showForward = false }, onPickMany: { chats in
             showForward = false
             let list = forwarding
-            Task { await forward(list, to: chat) }
+            Task { await forward(list, to: chats) }
+          }) { chat in
+            showForward = false
+            let list = forwarding
+            Task { await forward(list, to: [chat]) }
           }
         case .move:
           GroupFolderPicker(session: session, groupId: groupId, current: folderId, onCancel: { showMove = false }) { target in
@@ -468,31 +476,50 @@ struct GroupFilesView: View {
   }
 
   /// 转发：服务端没有的先下到服务端，再作为文件发到选的会话（不经手机）。
-  private func forward(_ list: [Qqbridge_V1_GroupFile], to chat: Int64) async {
+  /// 每个文件先确保服务端有一份（只做一次），再发到每个会话；失败的按「文件 → 会话」汇总。
+  private func forward(_ list: [Qqbridge_V1_GroupFile], to chats: [Int64]) async {
+    guard !chats.isEmpty else { return }
     var sent = 0
     var failed: [String] = []
+    let names = chats.count > 1 ? (try? session.store.dialogItems(limit: 5000)) ?? [] : []
     for (i, f) in list.enumerated() {
       progress = list.count > 1 ? "正在转发 \(i + 1)/\(list.count)" : "正在转发…"
+      busy.insert(f.id)
+      defer { busy.remove(f.id) }
+      let sha: String
       do {
-        busy.insert(f.id)
-        defer { busy.remove(f.id) }
-        let sha = try await ensureServer(f)
-        var seg = Qqbridge_V1_OutgoingSegment()
-        seg.file.sha256 = sha
-        seg.file.name = f.name
-        try await session.sender.send(chatId: chat, segments: [seg])
-        sent += 1
+        sha = try await ensureServer(f)
       } catch {
         failed.append("\(f.name)：\(LoadState.describe(error))")
+        continue
       }
+      var seg = Qqbridge_V1_OutgoingSegment()
+      seg.file.sha256 = sha
+      seg.file.name = f.name
+      var fileSent = false
+      for chat in chats {
+        do {
+          try await session.sender.send(chatId: chat, segments: [seg])
+          fileSent = true
+        } catch {
+          let target = chats.count > 1 ? " → \(names.first { $0.id == chat }?.title ?? "会话")" : ""
+          failed.append("\(f.name)\(target)：\(LoadState.describe(error))")
+        }
+      }
+      if fileSent { sent += 1 }
     }
     progress = nil
     if editing { withAnimation { editMode = .inactive; selection = [] } }
     if sent > 0 {
-      let name = (try? session.store.dialogItems(limit: 5000))?.first { $0.id == chat }?.title ?? "会话"
-      model.showToast(AppToast(text: sent == 1 ? "已转发到「\(name)」" : "已转发 \(sent) 个文件到「\(name)」", chatId: chat))
+      if chats.count > 1 {
+        model.showToast(AppToast(text: sent == 1 ? "已转发到 \(chats.count) 个会话" : "已转发 \(sent) 个文件到 \(chats.count) 个会话"))
+      } else {
+        let chat = chats[0]
+        let name = (try? session.store.dialogItems(limit: 5000))?.first { $0.id == chat }?.title ?? "会话"
+        model.showToast(AppToast(text: sent == 1 ? "已转发到「\(name)」" : "已转发 \(sent) 个文件到「\(name)」", chatId: chat))
+      }
     }
-    if !failed.isEmpty { error = "\(failed.count) 个文件转发失败\n" + failed.prefix(5).joined(separator: "\n") }
+    if !failed.isEmpty { error = "\(failed.count) \(chats.count > 1 ? "项" : "个文件")转发失败\n" + failed.prefix(5).joined(separator: "\n") }
   }
 
   /// 删掉手机上的副本（服务端和群里的不动）。
