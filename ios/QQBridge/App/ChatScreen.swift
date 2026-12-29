@@ -503,9 +503,11 @@ struct ChatScreen: View {
     }
     .mediaViewer(item: $mediaTarget, session: session, chatId: chatId)
     .quickLookPreview($fileURL)
+    #if !targetEnvironment(macCatalyst)
     .sheet(item: $forwardMessage) { m in
       NavigationStack { ForwardView(session: session, chatId: chatId, seq: m.seq, path: []) }
     }
+    #endif
     .sheet(isPresented: $composer.pickingMention) {
       MentionPicker(members: members, avatars: avatars, session: session) { picked in
         composer.pickingMention = false
@@ -1447,7 +1449,15 @@ struct ChatScreen: View {
       guard !VoiceRecorder.isBusy, recordingStartTask == nil else { show("录音期间暂停语音播放"); return }
       voice.toggle(record, id: id, session: session)
     }
+    #if targetEnvironment(macCatalyst)
+    // Mac：独立窗口，可以边看边聊（见 MacForwardWindow.swift）。
+    actions.openForward = { [session, chatId] m in
+      let title = m.segments.lazy.compactMap { if case .forward(let f) = $0.kind { f.title } else { nil } }.first ?? ""
+      MacForwardWindows.shared.open(.init(session: session, chatId: chatId, seq: m.seq, title: title))
+    }
+    #else
     actions.openForward = { forwardMessage = $0 }
+    #endif
   }
 
   /// 机器人按钮：链接用浏览器打开；指令按钮在群里要 @ 机器人（官方机器人只收 @ 它的消息），enter 的直接发，否则填进输入框；回调按钮只能在 QQ 里点。

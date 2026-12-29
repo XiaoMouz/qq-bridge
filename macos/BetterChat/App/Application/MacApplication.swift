@@ -38,6 +38,7 @@ final class MacAppDelegate: UIResponder, UIApplicationDelegate {
     defer { observedSession = current }
     guard let previous = observedSession, previous != current else { return }
     MacMediaWindows.shared.closeAll()
+    MacForwardWindows.shared.closeAll()
     workspaces.discard()
   }
   private var observedSession: ObjectIdentifier?
@@ -53,6 +54,7 @@ final class MacAppDelegate: UIResponder, UIApplicationDelegate {
       (MacQqLoginWindow.activityType, MacQqLoginWindow.configurationName, MacQqLoginSceneDelegate.self),
       (MacQuickReplyWindow.activityType, MacQuickReplyWindow.configurationName, MacQuickReplySceneDelegate.self),
       (MacMediaWindows.activityType, MacMediaWindows.configurationName, MacMediaSceneDelegate.self),
+      (MacForwardWindows.activityType, MacForwardWindows.configurationName, MacForwardSceneDelegate.self),
     ]
     for kind in kinds
     where activityTypes.contains(kind.0) || recorded == kind.1 || session.configuration.name == kind.1 {
@@ -122,7 +124,7 @@ final class MacSceneDelegate: UIResponder, UIWindowSceneDelegate {
     // 由 UINavigationBar 的 Mac 行为统一承载两栏工具，窗口标题不再另占一行。
     scene.titlebar?.titleVisibility = .visible
     scene.titlebar?.toolbarStyle = .unified
-    scene.activationConditions.canActivateForTargetContentIdentifierPredicate = NSPredicate(format: "SELF == nil OR NOT (SELF BEGINSWITH 'media:' OR SELF BEGINSWITH 'quickreply:' OR SELF == 'settings' OR SELF == 'qqlogin')")
+    scene.activationConditions.canActivateForTargetContentIdentifierPredicate = NSPredicate(format: "SELF == nil OR NOT (SELF BEGINSWITH 'media:' OR SELF BEGINSWITH 'quickreply:' OR SELF BEGINSWITH 'forward:' OR SELF == 'settings' OR SELF == 'qqlogin')")
     scene.sizeRestrictions?.minimumSize = MacMetrics.minimumWindow
     // 先恢复登录：根视图第一帧就是工作区，不先画一帧「正在打开」（已登录时 launch 是空操作）。
     AppModel.shared.launch()

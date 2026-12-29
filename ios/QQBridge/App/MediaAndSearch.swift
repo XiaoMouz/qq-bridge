@@ -407,6 +407,8 @@ struct ForwardView: View {
   let chatId: Int64
   let seq: Int64
   let path: [Int32]
+  /// 标题（Mac 的独立窗口写这条记录自己的标题，几个窗口分得清）；空就写「聊天记录」。
+  var title = ""
   @Environment(\.dismiss) private var dismiss
   @State private var nodes: [Qqbridge_V1_ForwardNode] = []
   @State private var unavailable = false
@@ -493,11 +495,14 @@ struct ForwardView: View {
         UserProfileView(session: session, userId: target.userId, groupMember: nil, asCard: true, onClose: { profile = nil })
       }
     }
-    .navigationTitle("聊天记录")
+    .navigationTitle(title.isEmpty ? "聊天记录" : title)
     .navigationBarTitleDisplayMode(.inline)
+    #if !targetEnvironment(macCatalyst)
+    // Mac 上是独立窗口，用窗口自己的关闭按钮。
     .toolbar {
       if path.isEmpty { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
     }
+    #endif
     .overlay {
       if loading { ProgressView() } else if unavailable { ContentUnavailableView("聊天记录已无法查看", systemImage: "clock.badge.xmark") }
     }
