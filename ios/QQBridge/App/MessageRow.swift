@@ -2071,7 +2071,8 @@ struct AppCard {
       return u
     }
     // 小程序：qqdocurl 是网页版（哔哩哔哩是 b23.tv 短链）；分享卡片：jumpUrl。m.q.qq.com 的小程序链接浏览器打不开，不用。
-    let candidates = [str("qqdocurl"), str("jumpUrl", "jumpurl"), str("url")].compactMap(link).filter { $0.host() != "m.q.qq.com" }
+    // QQ 空间说说：jumpUrl 是 mqqapi://qzoneschema（只有手机 QQ 能开），网页版在 pcJumpUrl / legacyUrl 里（2026-12-29 用户反馈点不开）。
+    let candidates = [str("qqdocurl"), str("jumpUrl", "jumpurl"), str("url"), str("pcJumpUrl"), str("legacyUrl")].compactMap(link).filter { $0.host() != "m.q.qq.com" }
     let title = str("title")
     let desc = str("desc", "summary", "forwardMessage")
     guard !title.isEmpty || !desc.isEmpty else { return nil }

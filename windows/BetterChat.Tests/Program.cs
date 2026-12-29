@@ -3229,6 +3229,8 @@ await Test("聊天页时间分隔、发送者合并、链接识别与卡片解�
     Check(mini is { Source: "哔哩哔哩", Title: "视频标题", Description: "", Preview: "https://pic.qq.com/x.png", Url: "https://b23.tv/abc" });
     var share = ChatPresentation.ParseAppCard("""{"prompt":"[分享]文章","meta":{"news":{"title":"文章","desc":"摘要","tag":"知乎","jumpUrl":"mqqapi://x","url":"https://zhihu.com/q"}}}""", "com.tencent.structmsg");
     Check(share is { Source: "知乎", Title: "文章", Description: "摘要", Url: "https://zhihu.com/q" });
+    var qzone = ChatPresentation.ParseAppCard("""{"prompt":"[分享]空间说说","meta":{"news":{"title":"分享了一条说说","desc":"正文","tag":"QQ空间","jumpUrl":"mqqapi://qzoneschema/?schema=abc","pcJumpUrl":"https://mobile.qzone.qq.com/l?a=311&i=x"}}}""", "com.tencent.tuwen.lua");
+    Check(qzone is { Source: "QQ空间", Url: "https://mobile.qzone.qq.com/l?a=311&i=x" });
     Check(ChatPresentation.ParseAppCard("""{"meta":{"x":{}}}""", "a") is null && ChatPresentation.ParseAppCard("坏的", "a") is null);
     Check(ChatPresentation.CardText("""{"prompt":"[群公告]"}""") == "[群公告]" && ChatPresentation.CardText("""{"meta":{"a":{"desc":"说明"}}}""") == "[卡片] 说明");
 

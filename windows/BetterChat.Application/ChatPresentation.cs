@@ -101,7 +101,8 @@ public static partial class ChatPresentation
             if (title.Length == 0 && desc.Length == 0) return null;
             // 小程序的 title 是小程序名（哔哩哔哩），desc 才是内容标题。m.q.qq.com 的小程序链接浏览器打不开，不用。
             bool mini = d.TryGetProperty("appid", out _);
-            string url = new[] { Str("qqdocurl"), Str("jumpUrl", "jumpurl"), Str("url") }.Select(WebLink)
+            // QQ 空间说说的 jumpUrl 只有手机 QQ 能开，网页版在 pcJumpUrl / legacyUrl 里（同 iOS）。
+            string url = new[] { Str("qqdocurl"), Str("jumpUrl", "jumpurl"), Str("url"), Str("pcJumpUrl"), Str("legacyUrl") }.Select(WebLink)
                 .FirstOrDefault(u => u.Length > 0 && !u.Contains("://m.q.qq.com", StringComparison.OrdinalIgnoreCase)) ?? "";
             string prompt = root.TryGetProperty("prompt", out var pr) && pr.ValueKind == JsonValueKind.String ? pr.GetString() ?? "" : "";
             string source = mini ? title : Str("tag") is { Length: > 0 } tag ? tag : prompt.Length > 0 ? prompt : app;
