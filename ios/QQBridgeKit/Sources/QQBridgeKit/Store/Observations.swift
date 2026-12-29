@@ -152,6 +152,9 @@ extension LocalStore {
         sql: "select data from outbox where chatId = ? and (state <> ? or createdAt >= ?) order by createdAt",
         arguments: [chatId, Qqbridge_V1_OutboxState.sent.rawValue, recent]
       ).map { try Qqbridge_V1_OutboxEntry(serializedBytes: $0) }
+        // 比已加载的最新一段还早的，消息不是没到，是还没翻到（积压太多时本地会重置成最新一页）。
+        // 2026-12-29 用户反馈：这些也占位的话，一小时内自己发的旧消息会全排到最底下。
+        .filter { !($0.state == .sent && $0.seq > 0 && $0.seq < floor) }
       let sentSeqs = outbox.filter { $0.state == .sent && $0.seq > 0 }.map(\.seq)
       let present = sentSeqs.isEmpty ? Set<Int64>() : Set(try Int64.fetchAll(
         db,

@@ -82,4 +82,34 @@ struct OutboxPairingTests {
     t2.text.text = "这个"
     #expect(OutboxSignature.of([at, text]) == OutboxSignature.of([reply, mention, t1, t2]))
   }
+
+  /// 2026-12-29 用户反馈：群里积压太多、本地重置成最新一页后，一小时内自己发的旧消息全沉到最底下。
+  /// 不在已加载范围里的旧消息不是「还没到」，不该占位；往上翻到时按正常位置显示。
+  @Test func sentEntriesOlderThanLoadedPageAreNotShown() async throws {
+    let store = try LocalStore.inMemory()
+    let now = Int64(Date().timeIntervalSince1970)
+    func at(_ seq: Int64) -> Int64 { now - 3000 + seq * 20 }
+    let all = (1...120).map { (seq: Int64) in
+      message(seq, "m\(seq)", from: [10, 20, 100].contains(seq) ? me : 42, at: at(seq))
+    }
+    for seq in [Int64(10), 20, 100] {
+      try store.apply(outbox: entry(seq, "m\(seq)", state: .sent, seq: seq, at: at(seq)), pts: seq)
+    }
+    func shown() async throws -> [ChatItem] {
+      for try await items in store.observeChat(chatId: 1, limit: 200) { return items }
+      return []
+    }
+    func outgoing(_ items: [ChatItem]) -> [Int64] {
+      items.compactMap { if case .outgoing(let e) = $0 { e.seq } else { nil } }
+    }
+    try store.applyChat(chatId: 1, messages: all, events: [], newChatPts: 1, contiguous: SeqRange(1, 120))
+    #expect(outgoing(try await shown()).isEmpty)
+    // 积压超过一页：服务端只给最新 50 条，本地旧的清掉。
+    try store.applyChat(chatId: 1, messages: Array(all.suffix(50)), events: [], newChatPts: 2, reset: true, contiguous: SeqRange(71, 120))
+    let sunk = outgoing(try await shown())
+    #expect(sunk.isEmpty, "沉底的 seq：\(sunk)")
+    // 刚发出、消息还没同步到的照旧占位。
+    try store.apply(outbox: entry(121, "刚发的", state: .sent, seq: 121, at: now), pts: 200)
+    #expect(outgoing(try await shown()) == [121])
+  }
 }
