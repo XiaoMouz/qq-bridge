@@ -2,7 +2,7 @@
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { one, rows } from '../src/db/client.ts';
-import { stripNul } from '../src/db/nul.ts';
+import { stripNul } from '../src/db/strip-nul.ts';
 import { HoleFiller } from '../src/upstream/history.ts';
 import { InboxProcessor } from '../src/upstream/inbox.ts';
 import { startTestDb, type TestDb } from './helpers/db.ts';

@@ -7,7 +7,7 @@
 import { sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { rows, type Db, type Tx } from '../db/client.ts';
-import { stripNul } from '../db/nul.ts';
+import { stripNul } from '../db/strip-nul.ts';
 import type { IngestService } from '../ingest/service.ts';
 import type { UpstreamHub } from '../upstream/hub.ts';
 

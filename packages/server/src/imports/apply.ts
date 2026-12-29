@@ -16,7 +16,7 @@ import type { IncomingMedia, IncomingMessage, Scene, Segment } from '@qqbridge/d
 import { sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { maybeOne, rows, type Db } from '../db/client.ts';
-import { stripNul } from '../db/nul.ts';
+import { stripNul } from '../db/strip-nul.ts';
 import { resolveTipPeople, type ForwardNodeInput, type IngestService } from '../ingest/service.ts';
 import { findBlobBySha256, type ReusableBlob } from '../media/accounting.ts';
 import type { MediaProcessor } from '../media/processing.ts';

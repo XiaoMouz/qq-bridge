@@ -8,7 +8,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import type { WebSocket } from 'ws';
 import { one, type Db } from '../db/client.ts';
-import { pgJson } from '../db/nul.ts';
+import { pgJson } from '../db/strip-nul.ts';
 import type { IngestService } from '../ingest/service.ts';
 import { SourceUnavailableError } from '../media/source.ts';
 import { eventKind } from './napcat/map.ts';

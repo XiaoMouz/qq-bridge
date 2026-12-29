@@ -1,3 +1,4 @@
+// 文件名不能叫 nul：那是 Windows 的保留设备名，Windows 上检出仓库会直接失败（2026-12-29 Windows 打包）。
 // PostgreSQL 的 text 和 jsonb 都存不了 NUL（U+0000）：jsonb 报 "unsupported Unicode escape sequence"，
 // text 报 "invalid byte sequence"。QQ 消息里偶尔会带（卡片消息、某些昵称），入库前统一去掉。
 

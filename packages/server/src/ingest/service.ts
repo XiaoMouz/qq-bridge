@@ -21,7 +21,7 @@ import {
 import { sql } from 'drizzle-orm';
 import type { CallRecord } from '../calls/service.ts';
 import { maybeOne, one, rows, type Db, type Queryable, type Tx } from '../db/client.ts';
-import { pgJson, stripNul } from '../db/nul.ts';
+import { pgJson, stripNul } from '../db/strip-nul.ts';
 import { addUsage, findReusableBlob, removeUsage, reusedMediaPatch, type ReusableBlob } from '../media/accounting.ts';
 import { NotFoundError } from '../sync/difference.ts';
 import { localNames } from '../contacts/people.ts';

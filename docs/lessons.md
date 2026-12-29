@@ -73,7 +73,7 @@
 
 ## L9 · QQ 数据里的 NUL：只在写库前去掉不够
 
-- **现象与出现处**：Postgres 的 text / jsonb 存不了 U+0000（`invalid byte sequence for encoding "UTF8": 0x00` / `unsupported Unicode escape sequence`）。`db/nul.ts` 的 `stripNul` 原本只在写库前清消息段，2026-11-04 备份导入里又出了三次：灰条文字的去重查询参数（`f5fc53e`）、灰条 JSON 里的 `\u0000` 解析后才变成 NUL（同一提交）、卡片 JSON 由 `plainText` 解析出的消息纯文本（`87b6548`，实时入库同样会碰到）。
+- **现象与出现处**：Postgres 的 text / jsonb 存不了 U+0000（`invalid byte sequence for encoding "UTF8": 0x00` / `unsupported Unicode escape sequence`）。`db/strip-nul.ts` 的 `stripNul` 原本只在写库前清消息段，2026-11-04 备份导入里又出了三次：灰条文字的去重查询参数（`f5fc53e`）、灰条 JSON 里的 `\u0000` 解析后才变成 NUL（同一提交）、卡片 JSON 由 `plainText` 解析出的消息纯文本（`87b6548`，实时入库同样会碰到）。
 - **原因**：NUL 不一定在拿到的字符串里，常常藏在 JSON 文本的 `\u0000` 转义里，**解析之后**才出现；而且不只写入，查询参数里有 NUL 一样报错。
 - **怎么做**：凡是来自 QQ 的字符串，进入任何 SQL 参数（写入、去重、匹配）之前都过 `stripNul`；对 JSON 解析出来的新字符串（卡片摘要、灰条 items、派生的纯文本）在解析之后再清一次。测试样本里放一个带 `\u0000` 的卡片或灰条。
 
