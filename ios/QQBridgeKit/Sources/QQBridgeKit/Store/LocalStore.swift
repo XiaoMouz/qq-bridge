@@ -119,6 +119,39 @@ public final class LocalStore: Sendable {
       // 聊天页每次刷新都按会话查发件箱；没有索引时随发件箱变大全表扫描。
       try db.create(index: "outbox_chat", on: "outbox", columns: ["chatId", "createdAt"])
     }
+    m.registerMigration("v5-uploadTask") { db in
+      // 手机发附件的上传任务（UploadManager）：App 被关掉后靠它从断点接着传。
+      // 每条都同时有一条 outbox（clientRandomId 相同），气泡由 outbox 显示；两张表在同一个事务里写。
+      try db.create(table: "uploadTask") { t in
+        t.primaryKey("clientRandomId", .integer)
+        /// 全局先后：第一段一次只传一个，按它排；同一秒发的几条在聊天里也按它排。
+        t.column("ordinal", .integer).notNull()
+        t.column("chatId", .integer).notNull()
+        t.column("batchId", .text).notNull()
+        t.column("batchIndex", .integer).notNull()
+        t.column("batchCount", .integer).notNull()
+        t.column("kind", .text).notNull()
+        t.column("stage", .text).notNull()
+        t.column("name", .text).notNull()
+        t.column("mime", .text).notNull()
+        t.column("size", .integer).notNull()
+        t.column("sha256", .text).notNull()
+        t.column("width", .integer).notNull()
+        t.column("height", .integer).notNull()
+        t.column("duration", .double).notNull()
+        /// 相对上传目录的路径（容器的绝对路径更新 App 后会变，不能存）。
+        t.column("filePath", .text)
+        t.column("thumbPath", .text)
+        /// SendMessageRequest 原文。
+        t.column("request", .blob).notNull()
+        t.column("uploadURL", .text)
+        t.column("offset", .integer).notNull()
+        t.column("error", .text)
+        t.column("createdAt", .integer).notNull()
+        /// 点发送或点「继续」的时间：重新打开 App 时 1 小时以内的才自动接着传。
+        t.column("armedAt", .integer).notNull()
+      }
+    }
     return m
   }
 }
@@ -184,6 +217,7 @@ extension LocalStore {
     try db.write { db in
       try Self.reset(db)
       try db.execute(sql: "delete from outbox")
+      try db.execute(sql: "delete from uploadTask")
       try db.execute(sql: "delete from kv where key like 'settings:%' or key like 'self:%' or key = 'mediaIndexBackfill'")
       try db.execute(sql: "delete from mediaIndex")
     }
@@ -406,11 +440,12 @@ extension LocalStore {
     switch t.entity {
     case "dialog", "chat":
       guard let chatId = Int64(t.key) else { return }
-      for table in ["dialog", "chatState", "message", "chatEvent", "outbox"] {
+      for table in ["dialog", "chatState", "message", "chatEvent", "outbox", "uploadTask"] {
         try db.execute(sql: "delete from \(table) where chatId = ?", arguments: [chatId])
       }
     case "outbox":
       try db.execute(sql: "delete from outbox where clientRandomId = ?", arguments: [Int64(t.key) ?? 0])
+      try db.execute(sql: "delete from uploadTask where clientRandomId = ?", arguments: [Int64(t.key) ?? 0])
     default:
       break  // 以后的新实体：不认识就忽略
     }

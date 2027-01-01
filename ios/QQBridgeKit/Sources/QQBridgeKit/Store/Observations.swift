@@ -147,11 +147,26 @@ extension LocalStore {
       ).map { try Qqbridge_V1_ChatEvent(serializedBytes: $0) }
       // 已发出的也要取：「已发送」和 QQ 那边的消息分两路到，消息没到之前还得占着位置（见 pairOutbox）。
       let recent = Int64(Date().timeIntervalSince1970) - 3600
-      let outbox = try Data.fetchAll(
+      // 手机的上传任务：服务端收下后条目的创建时间会变成收下的那一刻，显示仍按点发送的时间和顺序，气泡不换位置。
+      let rows = try Row.fetchAll(
         db,
-        sql: "select data from outbox where chatId = ? and (state <> ? or createdAt >= ?) order by createdAt",
+        sql: """
+          select o.data, t.stage, t.createdAt as sentAt, t.ordinal from outbox o
+          left join uploadTask t on t.clientRandomId = o.clientRandomId
+          where o.chatId = ? and (o.state <> ? or o.createdAt >= ?) order by o.createdAt
+          """,
         arguments: [chatId, Qqbridge_V1_OutboxState.sent.rawValue, recent]
-      ).map { try Qqbridge_V1_OutboxEntry(serializedBytes: $0) }
+      )
+      var uploads: [Int64: (sentAt: Int64, ordinal: Int64)] = [:]
+      var uploading: [Qqbridge_V1_OutboxEntry] = []
+      let outbox = try rows.compactMap { row -> Qqbridge_V1_OutboxEntry? in
+        let entry = try Qqbridge_V1_OutboxEntry(serializedBytes: row["data"] as Data)
+        guard let stage: String = row["stage"] else { return entry }
+        uploads[entry.clientRandomID] = (row["sentAt"], row["ordinal"])
+        // 还没交给服务端的不参加配对：这时到的同类消息一定是别的（例如 Mac 上发的另一张图）。
+        if stage != UploadTaskStage.submitted.rawValue, entry.pts == 0 { uploading.append(entry); return nil }
+        return entry
+      }
         // 比已加载的最新一段还早的，消息不是没到，是还没翻到（积压太多时本地会重置成最新一页）。
         // 2026-12-29 用户反馈：这些也占位的话，一小时内自己发的旧消息会全排到最底下。
         .filter { !($0.state == .sent && $0.seq > 0 && $0.seq < floor) }
@@ -170,7 +185,13 @@ extension LocalStore {
       var items: [ChatItem] = messages.map { .message($0) } + events.map { .event($0) }
       items.sort { a, b in a.time == b.time ? a.id < b.id : a.time < b.time }
       let pending = Self.pairOutbox(outbox, messages: messages, presentSeqs: present, selfUin: selfUin)
-      return items + pending.map { .outgoing($0) }
+      let outgoing = (pending + uploading).enumerated().map { index, entry -> (entry: Qqbridge_V1_OutboxEntry, order: Int64, index: Int) in
+        var entry = entry
+        guard let upload = uploads[entry.clientRandomID] else { return (entry, .max, index) }
+        entry.createdAt = upload.sentAt
+        return (entry, upload.ordinal, index)
+      }.sorted { a, b in (a.entry.createdAt, a.order, a.index) < (b.entry.createdAt, b.order, b.index) }
+      return items + outgoing.map { .outgoing($0.entry) }
     }
     .removeDuplicates()
     .values(in: db)

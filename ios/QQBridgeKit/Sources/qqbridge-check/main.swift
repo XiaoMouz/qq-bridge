@@ -90,6 +90,7 @@ do {
       case .call(let c): print("  通话：\(c.phase) \(c.peerName)")
       case .mediaReady(let m): print("  媒体：会话 \(m.chatID) #\(m.seq) \(m.state)")
       case .mediaProgress(let m): print("  下载：会话 \(m.chatID) #\(m.seq) \(m.received)/\(m.total)")
+      case .outboxProgress(let p): print("  发到 QQ：会话 \(p.chatID) \(p.sent)/\(p.total)")
       }
     }
   }

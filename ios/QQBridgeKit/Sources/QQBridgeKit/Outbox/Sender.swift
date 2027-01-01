@@ -2,7 +2,7 @@
 // - 每条消息在客户端生成 client_random_id，重试时保持不变，服务端据此去重，网络抖动重试不会发出两条；
 // - 发出去之前先在本地发件箱里放一条"发送中"，聊天页立刻显示；服务端的发件箱条目随后经 pts 同步覆盖它
 //   （发送中 → 已发送并对应到 QQ 的 seq，或失败及原因）。
-// - 媒体先走秒传 / 断点续传上传（UploadService，下一步做），这里只管消息本身。
+// - 媒体先走秒传 / 断点续传上传：手机的附件见 Upload/UploadManager，Mac、语音、转发图片见 Uploader。这里只管消息本身。
 import Foundation
 import GRDB
 import QQBridgeProto
@@ -132,10 +132,13 @@ extension LocalStore {
 
   /// 仅由主 App 的新会话启动调用，此时没有该会话的在途发送任务。
   /// 不依赖消息年龄：发送后一秒内重启也要可重试；旧版本 pts=0 的本地记录也可恢复。
+  /// 还没交给服务端的上传任务除外：它们由 UploadManager 从断点接着传，不能标成失败。
   public func recoverInterruptedOutbox() throws {
     try db.write { db in
-      let rows = try Row.fetchAll(db, sql: "select data, localAttempt from outbox where state = ?",
-                                 arguments: [Qqbridge_V1_OutboxState.pending.rawValue])
+      let rows = try Row.fetchAll(db, sql: """
+        select data, localAttempt from outbox where state = ?
+          and clientRandomId not in (select clientRandomId from uploadTask where stage <> 'submitted')
+        """, arguments: [Qqbridge_V1_OutboxState.pending.rawValue])
       for row in rows {
         let data: Data = row["data"]
         let localAttempt: Bool = row["localAttempt"]

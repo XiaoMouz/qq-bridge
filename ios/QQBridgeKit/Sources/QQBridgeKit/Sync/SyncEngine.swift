@@ -26,6 +26,8 @@ public enum SyncEvent: Sendable {
   case mediaReady(Qqbridge_V1_MediaReadyUpdate)
   /// 服务端正在从 QQ 下载视频、文件的进度。
   case mediaProgress(Qqbridge_V1_MediaProgressUpdate)
+  /// 发件箱里的视频、文件从服务端传往 QQ 的进度（旧服务端不发）。
+  case outboxProgress(Qqbridge_V1_OutboxProgressUpdate)
 }
 
 public actor SyncEngine {
@@ -200,6 +202,8 @@ public actor SyncEngine {
         emit(.mediaReady(m))
       case .mediaProgress(let m):
         emit(.mediaProgress(m))
+      case .outboxProgress(let p):
+        emit(.outboxProgress(p))
       }
     }
   }
