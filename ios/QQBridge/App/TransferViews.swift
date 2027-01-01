@@ -471,7 +471,7 @@ struct TransferStatusRow: View {
         } label: {
           Text(action.title).font(.caption2.weight(.semibold)).foregroundStyle(Color.accentColor)
             .fixedSize()
-            .contentShape(Rectangle().inset(by: -14))
+            .contentShape(Rectangle().inset(by: -16))
         }
         .buttonStyle(.plain)
         .padding(.leading, 4)
