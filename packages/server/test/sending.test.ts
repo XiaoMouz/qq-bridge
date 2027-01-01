@@ -314,6 +314,42 @@ describe('sending', () => {
     expect(await state(b)).toMatchObject({ state: 'sent' });
   });
 
+  it('streams upload progress to clients without touching pts or the outbox row', async () => {
+    const chatId = await newChat(700006);
+    const { messages, sync } = clients();
+    const id = ++randomId;
+    await messages.sendMessage({ chatId: BigInt(chatId), clientRandomId: id, segments: [{ kind: { case: 'text', value: 'big' } }] });
+    const pts = async () => (await one<{ pts: number }>(t.db, sql`select pts from sync_state where account_id = ${accountId}`)).pts;
+    const worker = new OutboxWorker(t.db, deps.outbox, upstream, deps.signer, { mediaBaseUrl: baseUrl });
+    const abort = new AbortController();
+    const seen: unknown[] = [];
+    let ready = false;
+    const reading = (async () => {
+      for await (const res of sync.subscribe({ pts: BigInt(await pts()) }, { signal: abort.signal })) {
+        ready = true;
+        if (res.event.case === 'outboxProgress') {
+          const { chatId, clientRandomId, sent, total } = res.event.value;
+          seen.push({ chatId, clientRandomId, sent, total });
+        }
+      }
+    })().catch(() => undefined);
+    upstream.behavior = async () => {
+      await expect.poll(() => ready, { timeout: 20_000 }).toBe(true);
+      const before = await pts();
+      worker.onProgress(qqAccountId, { id: String(id), sent: 30, total: 100 });
+      worker.onProgress(qqAccountId + 1, { id: String(id), sent: 60, total: 100 }); // 别的 QQ 号
+      expect(await pts()).toBe(before);
+      return { msgSeq: '700', msgId: 'm700' };
+    };
+    try {
+      expect(await worker.runOnce()).toBe(1);
+      await expect.poll(() => seen).toEqual([{ chatId: BigInt(chatId), clientRandomId: id, sent: 30n, total: 100n }]);
+    } finally {
+      abort.abort();
+      await reading;
+    }
+  });
+
   it('recovers an interrupted send with the same id and unblocks the next message', async () => {
     const chatId = await newChat(700005);
     const { messages } = clients();

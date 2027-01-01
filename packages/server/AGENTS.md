@@ -14,7 +14,7 @@ Node 24 + TypeScript（strict，直接用 `--import tsx` 跑，不编译），Fa
 | `sync/` | 单写者（`writer.ts`）、总线、差量（`difference.ts`）、Subscribe（`subscribe.ts`）、在线设备（`online-devices.ts`）、行转换（`rows.ts`） |
 | `media/` | 存储（sha256 去重）、下载器（`fetcher.ts`）、缩略图 / 派生、冷热分层、清理、上传（tus）、表情 |
 | `messages/` | 转发、合并转发、互动（回应、转文字、AI 语音、回应列表、共享媒体） |
-| `outbox/` | 发件箱：按会话顺序经插件发往 QQ，重试 |
+| `outbox/` | 发件箱：同一会话按顺序、大媒体不挡别的会话，经插件发往 QQ，重试，转发上传进度 |
 | `contacts/` | 好友 / 群 / 成员资料、头像；群公告、精华、群文件、相册（`group-content.ts`） |
 | `calls/` | 通话状态机、LiveKit 令牌、网关客户端（见 [docs/calls.md](../../docs/calls.md)） |
 | `push/` | APNs（`apns.ts`，HTTP/2 + JWT）、通知决策（`notifier.ts`：消息、来电、VoIP） |

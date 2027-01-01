@@ -272,6 +272,7 @@ export async function startServer(config: Config, opts: { mediaSource?: MediaSou
       onConnected?.(info);
       outboxWorker.poke();
     };
+    upstream.hub.onProgress = (qqAccountId, progress) => outboxWorker.onProgress(qqAccountId, progress);
     outboxWorker.start();
   }
   const uploadCleanup = setInterval(
