@@ -16,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file qqbridge/v1/sync.proto.
  */
 export const file_qqbridge_v1_sync: GenFile = /*@__PURE__*/
-  fileDesc("ChZxcWJyaWRnZS92MS9zeW5jLnByb3RvEgtxcWJyaWRnZS52MSIRCg9HZXRTdGF0ZVJlcXVlc3QiZQoQR2V0U3RhdGVSZXNwb25zZRILCgNwdHMYASABKAMSEwoLc2VydmVyX3RpbWUYAiABKAMSLwoLcXFfYWNjb3VudHMYAyADKAsyGi5xcWJyaWRnZS52MS5RcUFjY291bnRJbmZvIjoKDVFxQWNjb3VudEluZm8SCgoCaWQYASABKAMSCwoDdWluGAIgASgDEhAKCG5pY2tuYW1lGAMgASgJIjIKFEdldERpZmZlcmVuY2VSZXF1ZXN0EgsKA3B0cxgBIAEoAxINCgVsaW1pdBgCIAEoDSJEChVHZXREaWZmZXJlbmNlUmVzcG9uc2USKwoKZGlmZmVyZW5jZRgBIAEoCzIXLnFxYnJpZGdlLnYxLkRpZmZlcmVuY2UiiwIKCkRpZmZlcmVuY2USCwoDcHRzGAEgASgDEhAKCGlzX2ZpbmFsGAIgASgIEhAKCHRvb19sb25nGAMgASgIEiQKB2RpYWxvZ3MYBCADKAsyEy5xcWJyaWRnZS52MS5EaWFsb2cSIAoFcGVlcnMYBSADKAsyES5xcWJyaWRnZS52MS5QZWVyEioKCnRvbWJzdG9uZXMYBiADKAsyFi5xcWJyaWRnZS52MS5Ub21ic3RvbmUSKAoGb3V0Ym94GAcgAygLMhgucXFicmlkZ2UudjEuT3V0Ym94RW50cnkSLgoIc2V0dGluZ3MYCCABKAsyHC5xcWJyaWRnZS52MS5BY2NvdW50U2V0dGluZ3MiTAoYR2V0Q2hhdERpZmZlcmVuY2VSZXF1ZXN0Eg8KB2NoYXRfaWQYASABKAMSEAoIY2hhdF9wdHMYAiABKAMSDQoFbGltaXQYAyABKA0ioQEKGUdldENoYXREaWZmZXJlbmNlUmVzcG9uc2USEAoIY2hhdF9wdHMYASABKAMSEAoIaXNfZmluYWwYAiABKAgSEAoIdG9vX2xvbmcYAyABKAgSJgoIbWVzc2FnZXMYBCADKAsyFC5xcWJyaWRnZS52MS5NZXNzYWdlEiYKBmV2ZW50cxgFIAMoCzIWLnFxYnJpZGdlLnYxLkNoYXRFdmVudCIyCg1DaGF0U3luY1N0YXRlEg8KB2NoYXRfaWQYASABKAMSEAoIY2hhdF9wdHMYAiABKAMiXgoZR2V0Q2hhdERpZmZlcmVuY2VzUmVxdWVzdBIpCgVjaGF0cxgBIAMoCzIaLnFxYnJpZGdlLnYxLkNoYXRTeW5jU3RhdGUSFgoOcGVyX2NoYXRfbGltaXQYAiABKA0irQEKFENoYXREaWZmZXJlbmNlUmVzdWx0Eg8KB2NoYXRfaWQYASABKAMSEAoIY2hhdF9wdHMYAiABKAMSEAoIaXNfZmluYWwYAyABKAgSEAoIdG9vX2xvbmcYBCABKAgSJgoIbWVzc2FnZXMYBSADKAsyFC5xcWJyaWRnZS52MS5NZXNzYWdlEiYKBmV2ZW50cxgGIAMoCzIWLnFxYnJpZGdlLnYxLkNoYXRFdmVudCJOChpHZXRDaGF0RGlmZmVyZW5jZXNSZXNwb25zZRIwCgVjaGF0cxgBIAMoCzIhLnFxYnJpZGdlLnYxLkNoYXREaWZmZXJlbmNlUmVzdWx0Ih8KEFN1YnNjcmliZVJlcXVlc3QSCwoDcHRzGAEgASgDIroFChFTdWJzY3JpYmVSZXNwb25zZRItCgpkaWZmZXJlbmNlGAEgASgLMhcucXFicmlkZ2UudjEuRGlmZmVyZW5jZUgAEisKBmRpYWxvZxgCIAEoCzIZLnFxYnJpZGdlLnYxLkRpYWxvZ1VwZGF0ZUgAEicKBHBlZXIYAyABKAsyFy5xcWJyaWRnZS52MS5QZWVyVXBkYXRlSAASMQoJdG9tYnN0b25lGAQgASgLMhwucXFicmlkZ2UudjEuVG9tYnN0b25lVXBkYXRlSAASNgoMY2hhdF9tZXNzYWdlGAUgASgLMh4ucXFicmlkZ2UudjEuQ2hhdE1lc3NhZ2VVcGRhdGVIABIrCgloZWFydGJlYXQYBiABKAsyFi5xcWJyaWRnZS52MS5IZWFydGJlYXRIABIlCgZyZXN5bmMYByABKAsyEy5xcWJyaWRnZS52MS5SZXN5bmNIABIrCgZvdXRib3gYCCABKAsyGS5xcWJyaWRnZS52MS5PdXRib3hVcGRhdGVIABIyCgpjaGF0X2V2ZW50GAkgASgLMhwucXFicmlkZ2UudjEuQ2hhdEV2ZW50VXBkYXRlSAASKwoGdHlwaW5nGAogASgLMhkucXFicmlkZ2UudjEuVHlwaW5nVXBkYXRlSAASJwoEY2FsbBgLIAEoCzIXLnFxYnJpZGdlLnYxLkNhbGxVcGRhdGVIABI0CgttZWRpYV9yZWFkeRgMIAEoCzIdLnFxYnJpZGdlLnYxLk1lZGlhUmVhZHlVcGRhdGVIABI6Cg5tZWRpYV9wcm9ncmVzcxgNIAEoCzIgLnFxYnJpZGdlLnYxLk1lZGlhUHJvZ3Jlc3NVcGRhdGVIABIvCghzZXR0aW5ncxgOIAEoCzIbLnFxYnJpZGdlLnYxLlNldHRpbmdzVXBkYXRlSABCBwoFZXZlbnQiTQoOU2V0dGluZ3NVcGRhdGUSCwoDcHRzGAEgASgDEi4KCHNldHRpbmdzGAIgASgLMhwucXFicmlkZ2UudjEuQWNjb3VudFNldHRpbmdzIqcBChNNZWRpYVByb2dyZXNzVXBkYXRlEg8KB2NoYXRfaWQYASABKAMSCwoDc2VxGAIgASgDEgsKA29yZBgDIAEoDRIUCgxmb3J3YXJkX3BhdGgYBCABKAkSDAoEbm9kZRgFIAEoBRIQCghyZWNlaXZlZBgGIAEoBBINCgV0b3RhbBgHIAEoBBIOCgZzaGEyNTYYCCABKAkSEAoIbGl2ZV91cmwYCSABKAkijwEKEE1lZGlhUmVhZHlVcGRhdGUSDwoHY2hhdF9pZBgBIAEoAxILCgNzZXEYAiABKAMSCwoDb3JkGAMgASgNEhQKDGZvcndhcmRfcGF0aBgEIAEoCRIMCgRub2RlGAUgASgFEg0KBXRodW1iGAYgASgIEg0KBXN0YXRlGAcgASgJEg4KBnNoYTI1NhgIIAEoCSItCgpDYWxsVXBkYXRlEh8KBGNhbGwYASABKAsyES5xcWJyaWRnZS52MS5DYWxsIlsKD0NoYXRFdmVudFVwZGF0ZRIPCgdjaGF0X2lkGAEgASgDEhAKCGNoYXRfcHRzGAIgASgDEiUKBWV2ZW50GAMgASgLMhYucXFicmlkZ2UudjEuQ2hhdEV2ZW50Ij4KDFR5cGluZ1VwZGF0ZRIPCgdjaGF0X2lkGAEgASgDEg8KB3VzZXJfaWQYAiABKAMSDAoEdGV4dBgDIAEoCSJECgxPdXRib3hVcGRhdGUSCwoDcHRzGAEgASgDEicKBWVudHJ5GAIgASgLMhgucXFicmlkZ2UudjEuT3V0Ym94RW50cnkiQAoMRGlhbG9nVXBkYXRlEgsKA3B0cxgBIAEoAxIjCgZkaWFsb2cYAiABKAsyEy5xcWJyaWRnZS52MS5EaWFsb2ciOgoKUGVlclVwZGF0ZRILCgNwdHMYASABKAMSHwoEcGVlchgCIAEoCzIRLnFxYnJpZGdlLnYxLlBlZXIiSQoPVG9tYnN0b25lVXBkYXRlEgsKA3B0cxgBIAEoAxIpCgl0b21ic3RvbmUYAiABKAsyFi5xcWJyaWRnZS52MS5Ub21ic3RvbmUiXQoRQ2hhdE1lc3NhZ2VVcGRhdGUSDwoHY2hhdF9pZBgBIAEoAxIQCghjaGF0X3B0cxgCIAEoAxIlCgdtZXNzYWdlGAMgASgLMhQucXFicmlkZ2UudjEuTWVzc2FnZSItCglIZWFydGJlYXQSCwoDcHRzGAEgASgDEhMKC3NlcnZlcl90aW1lGAIgASgDIggKBlJlc3luYzLHAwoLU3luY1NlcnZpY2USRwoIR2V0U3RhdGUSHC5xcWJyaWRnZS52MS5HZXRTdGF0ZVJlcXVlc3QaHS5xcWJyaWRnZS52MS5HZXRTdGF0ZVJlc3BvbnNlElYKDUdldERpZmZlcmVuY2USIS5xcWJyaWRnZS52MS5HZXREaWZmZXJlbmNlUmVxdWVzdBoiLnFxYnJpZGdlLnYxLkdldERpZmZlcmVuY2VSZXNwb25zZRJiChFHZXRDaGF0RGlmZmVyZW5jZRIlLnFxYnJpZGdlLnYxLkdldENoYXREaWZmZXJlbmNlUmVxdWVzdBomLnFxYnJpZGdlLnYxLkdldENoYXREaWZmZXJlbmNlUmVzcG9uc2USZQoSR2V0Q2hhdERpZmZlcmVuY2VzEiYucXFicmlkZ2UudjEuR2V0Q2hhdERpZmZlcmVuY2VzUmVxdWVzdBonLnFxYnJpZGdlLnYxLkdldENoYXREaWZmZXJlbmNlc1Jlc3BvbnNlEkwKCVN1YnNjcmliZRIdLnFxYnJpZGdlLnYxLlN1YnNjcmliZVJlcXVlc3QaHi5xcWJyaWRnZS52MS5TdWJzY3JpYmVSZXNwb25zZTABYgZwcm90bzM", [file_qqbridge_v1_auth, file_qqbridge_v1_calls, file_qqbridge_v1_common]);
+  fileDesc("ChZxcWJyaWRnZS92MS9zeW5jLnByb3RvEgtxcWJyaWRnZS52MSIRCg9HZXRTdGF0ZVJlcXVlc3QiZQoQR2V0U3RhdGVSZXNwb25zZRILCgNwdHMYASABKAMSEwoLc2VydmVyX3RpbWUYAiABKAMSLwoLcXFfYWNjb3VudHMYAyADKAsyGi5xcWJyaWRnZS52MS5RcUFjY291bnRJbmZvIjoKDVFxQWNjb3VudEluZm8SCgoCaWQYASABKAMSCwoDdWluGAIgASgDEhAKCG5pY2tuYW1lGAMgASgJIjIKFEdldERpZmZlcmVuY2VSZXF1ZXN0EgsKA3B0cxgBIAEoAxINCgVsaW1pdBgCIAEoDSJEChVHZXREaWZmZXJlbmNlUmVzcG9uc2USKwoKZGlmZmVyZW5jZRgBIAEoCzIXLnFxYnJpZGdlLnYxLkRpZmZlcmVuY2UiiwIKCkRpZmZlcmVuY2USCwoDcHRzGAEgASgDEhAKCGlzX2ZpbmFsGAIgASgIEhAKCHRvb19sb25nGAMgASgIEiQKB2RpYWxvZ3MYBCADKAsyEy5xcWJyaWRnZS52MS5EaWFsb2cSIAoFcGVlcnMYBSADKAsyES5xcWJyaWRnZS52MS5QZWVyEioKCnRvbWJzdG9uZXMYBiADKAsyFi5xcWJyaWRnZS52MS5Ub21ic3RvbmUSKAoGb3V0Ym94GAcgAygLMhgucXFicmlkZ2UudjEuT3V0Ym94RW50cnkSLgoIc2V0dGluZ3MYCCABKAsyHC5xcWJyaWRnZS52MS5BY2NvdW50U2V0dGluZ3MiTAoYR2V0Q2hhdERpZmZlcmVuY2VSZXF1ZXN0Eg8KB2NoYXRfaWQYASABKAMSEAoIY2hhdF9wdHMYAiABKAMSDQoFbGltaXQYAyABKA0ioQEKGUdldENoYXREaWZmZXJlbmNlUmVzcG9uc2USEAoIY2hhdF9wdHMYASABKAMSEAoIaXNfZmluYWwYAiABKAgSEAoIdG9vX2xvbmcYAyABKAgSJgoIbWVzc2FnZXMYBCADKAsyFC5xcWJyaWRnZS52MS5NZXNzYWdlEiYKBmV2ZW50cxgFIAMoCzIWLnFxYnJpZGdlLnYxLkNoYXRFdmVudCIyCg1DaGF0U3luY1N0YXRlEg8KB2NoYXRfaWQYASABKAMSEAoIY2hhdF9wdHMYAiABKAMiXgoZR2V0Q2hhdERpZmZlcmVuY2VzUmVxdWVzdBIpCgVjaGF0cxgBIAMoCzIaLnFxYnJpZGdlLnYxLkNoYXRTeW5jU3RhdGUSFgoOcGVyX2NoYXRfbGltaXQYAiABKA0irQEKFENoYXREaWZmZXJlbmNlUmVzdWx0Eg8KB2NoYXRfaWQYASABKAMSEAoIY2hhdF9wdHMYAiABKAMSEAoIaXNfZmluYWwYAyABKAgSEAoIdG9vX2xvbmcYBCABKAgSJgoIbWVzc2FnZXMYBSADKAsyFC5xcWJyaWRnZS52MS5NZXNzYWdlEiYKBmV2ZW50cxgGIAMoCzIWLnFxYnJpZGdlLnYxLkNoYXRFdmVudCJOChpHZXRDaGF0RGlmZmVyZW5jZXNSZXNwb25zZRIwCgVjaGF0cxgBIAMoCzIhLnFxYnJpZGdlLnYxLkNoYXREaWZmZXJlbmNlUmVzdWx0Ih8KEFN1YnNjcmliZVJlcXVlc3QSCwoDcHRzGAEgASgDIvgFChFTdWJzY3JpYmVSZXNwb25zZRItCgpkaWZmZXJlbmNlGAEgASgLMhcucXFicmlkZ2UudjEuRGlmZmVyZW5jZUgAEisKBmRpYWxvZxgCIAEoCzIZLnFxYnJpZGdlLnYxLkRpYWxvZ1VwZGF0ZUgAEicKBHBlZXIYAyABKAsyFy5xcWJyaWRnZS52MS5QZWVyVXBkYXRlSAASMQoJdG9tYnN0b25lGAQgASgLMhwucXFicmlkZ2UudjEuVG9tYnN0b25lVXBkYXRlSAASNgoMY2hhdF9tZXNzYWdlGAUgASgLMh4ucXFicmlkZ2UudjEuQ2hhdE1lc3NhZ2VVcGRhdGVIABIrCgloZWFydGJlYXQYBiABKAsyFi5xcWJyaWRnZS52MS5IZWFydGJlYXRIABIlCgZyZXN5bmMYByABKAsyEy5xcWJyaWRnZS52MS5SZXN5bmNIABIrCgZvdXRib3gYCCABKAsyGS5xcWJyaWRnZS52MS5PdXRib3hVcGRhdGVIABIyCgpjaGF0X2V2ZW50GAkgASgLMhwucXFicmlkZ2UudjEuQ2hhdEV2ZW50VXBkYXRlSAASKwoGdHlwaW5nGAogASgLMhkucXFicmlkZ2UudjEuVHlwaW5nVXBkYXRlSAASJwoEY2FsbBgLIAEoCzIXLnFxYnJpZGdlLnYxLkNhbGxVcGRhdGVIABI0CgttZWRpYV9yZWFkeRgMIAEoCzIdLnFxYnJpZGdlLnYxLk1lZGlhUmVhZHlVcGRhdGVIABI6Cg5tZWRpYV9wcm9ncmVzcxgNIAEoCzIgLnFxYnJpZGdlLnYxLk1lZGlhUHJvZ3Jlc3NVcGRhdGVIABIvCghzZXR0aW5ncxgOIAEoCzIbLnFxYnJpZGdlLnYxLlNldHRpbmdzVXBkYXRlSAASPAoPb3V0Ym94X3Byb2dyZXNzGA8gASgLMiEucXFicmlkZ2UudjEuT3V0Ym94UHJvZ3Jlc3NVcGRhdGVIAEIHCgVldmVudCJNCg5TZXR0aW5nc1VwZGF0ZRILCgNwdHMYASABKAMSLgoIc2V0dGluZ3MYAiABKAsyHC5xcWJyaWRnZS52MS5BY2NvdW50U2V0dGluZ3MipwEKE01lZGlhUHJvZ3Jlc3NVcGRhdGUSDwoHY2hhdF9pZBgBIAEoAxILCgNzZXEYAiABKAMSCwoDb3JkGAMgASgNEhQKDGZvcndhcmRfcGF0aBgEIAEoCRIMCgRub2RlGAUgASgFEhAKCHJlY2VpdmVkGAYgASgEEg0KBXRvdGFsGAcgASgEEg4KBnNoYTI1NhgIIAEoCRIQCghsaXZlX3VybBgJIAEoCSJeChRPdXRib3hQcm9ncmVzc1VwZGF0ZRIPCgdjaGF0X2lkGAEgASgDEhgKEGNsaWVudF9yYW5kb21faWQYAiABKAMSDAoEc2VudBgDIAEoBBINCgV0b3RhbBgEIAEoBCKPAQoQTWVkaWFSZWFkeVVwZGF0ZRIPCgdjaGF0X2lkGAEgASgDEgsKA3NlcRgCIAEoAxILCgNvcmQYAyABKA0SFAoMZm9yd2FyZF9wYXRoGAQgASgJEgwKBG5vZGUYBSABKAUSDQoFdGh1bWIYBiABKAgSDQoFc3RhdGUYByABKAkSDgoGc2hhMjU2GAggASgJIi0KCkNhbGxVcGRhdGUSHwoEY2FsbBgBIAEoCzIRLnFxYnJpZGdlLnYxLkNhbGwiWwoPQ2hhdEV2ZW50VXBkYXRlEg8KB2NoYXRfaWQYASABKAMSEAoIY2hhdF9wdHMYAiABKAMSJQoFZXZlbnQYAyABKAsyFi5xcWJyaWRnZS52MS5DaGF0RXZlbnQiPgoMVHlwaW5nVXBkYXRlEg8KB2NoYXRfaWQYASABKAMSDwoHdXNlcl9pZBgCIAEoAxIMCgR0ZXh0GAMgASgJIkQKDE91dGJveFVwZGF0ZRILCgNwdHMYASABKAMSJwoFZW50cnkYAiABKAsyGC5xcWJyaWRnZS52MS5PdXRib3hFbnRyeSJACgxEaWFsb2dVcGRhdGUSCwoDcHRzGAEgASgDEiMKBmRpYWxvZxgCIAEoCzITLnFxYnJpZGdlLnYxLkRpYWxvZyI6CgpQZWVyVXBkYXRlEgsKA3B0cxgBIAEoAxIfCgRwZWVyGAIgASgLMhEucXFicmlkZ2UudjEuUGVlciJJCg9Ub21ic3RvbmVVcGRhdGUSCwoDcHRzGAEgASgDEikKCXRvbWJzdG9uZRgCIAEoCzIWLnFxYnJpZGdlLnYxLlRvbWJzdG9uZSJdChFDaGF0TWVzc2FnZVVwZGF0ZRIPCgdjaGF0X2lkGAEgASgDEhAKCGNoYXRfcHRzGAIgASgDEiUKB21lc3NhZ2UYAyABKAsyFC5xcWJyaWRnZS52MS5NZXNzYWdlIi0KCUhlYXJ0YmVhdBILCgNwdHMYASABKAMSEwoLc2VydmVyX3RpbWUYAiABKAMiCAoGUmVzeW5jMscDCgtTeW5jU2VydmljZRJHCghHZXRTdGF0ZRIcLnFxYnJpZGdlLnYxLkdldFN0YXRlUmVxdWVzdBodLnFxYnJpZGdlLnYxLkdldFN0YXRlUmVzcG9uc2USVgoNR2V0RGlmZmVyZW5jZRIhLnFxYnJpZGdlLnYxLkdldERpZmZlcmVuY2VSZXF1ZXN0GiIucXFicmlkZ2UudjEuR2V0RGlmZmVyZW5jZVJlc3BvbnNlEmIKEUdldENoYXREaWZmZXJlbmNlEiUucXFicmlkZ2UudjEuR2V0Q2hhdERpZmZlcmVuY2VSZXF1ZXN0GiYucXFicmlkZ2UudjEuR2V0Q2hhdERpZmZlcmVuY2VSZXNwb25zZRJlChJHZXRDaGF0RGlmZmVyZW5jZXMSJi5xcWJyaWRnZS52MS5HZXRDaGF0RGlmZmVyZW5jZXNSZXF1ZXN0GicucXFicmlkZ2UudjEuR2V0Q2hhdERpZmZlcmVuY2VzUmVzcG9uc2USTAoJU3Vic2NyaWJlEh0ucXFicmlkZ2UudjEuU3Vic2NyaWJlUmVxdWVzdBoeLnFxYnJpZGdlLnYxLlN1YnNjcmliZVJlc3BvbnNlMAFiBnByb3RvMw", [file_qqbridge_v1_auth, file_qqbridge_v1_calls, file_qqbridge_v1_common]);
 
 /**
  * @generated from message qqbridge.v1.GetStateRequest
@@ -491,6 +491,14 @@ export type SubscribeResponse = Message<"qqbridge.v1.SubscribeResponse"> & {
      */
     value: SettingsUpdate;
     case: "settings";
+  } | {
+    /**
+     * 发件箱里的视频、文件正在从服务端传往 QQ 的进度（临时事件，同一条最多约每 0.5 秒一次）。
+     *
+     * @generated from field: qqbridge.v1.OutboxProgressUpdate outbox_progress = 15;
+     */
+    value: OutboxProgressUpdate;
+    case: "outboxProgress";
   } | { case: undefined; value?: undefined };
 };
 
@@ -589,6 +597,42 @@ export const MediaProgressUpdateSchema: GenMessage<MediaProgressUpdate> = /*@__P
   messageDesc(file_qqbridge_v1_sync, 15);
 
 /**
+ * @generated from message qqbridge.v1.OutboxProgressUpdate
+ */
+export type OutboxProgressUpdate = Message<"qqbridge.v1.OutboxProgressUpdate"> & {
+  /**
+   * 对应 OutboxEntry 的 chat_id 和 client_random_id。
+   *
+   * @generated from field: int64 chat_id = 1;
+   */
+  chatId: bigint;
+
+  /**
+   * @generated from field: int64 client_random_id = 2;
+   */
+  clientRandomId: bigint;
+
+  /**
+   * 已传给 QQ / 总字节（总数不知道时为 0）。不保证每次发送都有；发送结果以 OutboxEntry 的状态为准。
+   *
+   * @generated from field: uint64 sent = 3;
+   */
+  sent: bigint;
+
+  /**
+   * @generated from field: uint64 total = 4;
+   */
+  total: bigint;
+};
+
+/**
+ * Describes the message qqbridge.v1.OutboxProgressUpdate.
+ * Use `create(OutboxProgressUpdateSchema)` to create a new message.
+ */
+export const OutboxProgressUpdateSchema: GenMessage<OutboxProgressUpdate> = /*@__PURE__*/
+  messageDesc(file_qqbridge_v1_sync, 16);
+
+/**
  * @generated from message qqbridge.v1.MediaReadyUpdate
  */
 export type MediaReadyUpdate = Message<"qqbridge.v1.MediaReadyUpdate"> & {
@@ -646,7 +690,7 @@ export type MediaReadyUpdate = Message<"qqbridge.v1.MediaReadyUpdate"> & {
  * Use `create(MediaReadyUpdateSchema)` to create a new message.
  */
 export const MediaReadyUpdateSchema: GenMessage<MediaReadyUpdate> = /*@__PURE__*/
-  messageDesc(file_qqbridge_v1_sync, 16);
+  messageDesc(file_qqbridge_v1_sync, 17);
 
 /**
  * @generated from message qqbridge.v1.CallUpdate
@@ -663,7 +707,7 @@ export type CallUpdate = Message<"qqbridge.v1.CallUpdate"> & {
  * Use `create(CallUpdateSchema)` to create a new message.
  */
 export const CallUpdateSchema: GenMessage<CallUpdate> = /*@__PURE__*/
-  messageDesc(file_qqbridge_v1_sync, 17);
+  messageDesc(file_qqbridge_v1_sync, 18);
 
 /**
  * @generated from message qqbridge.v1.ChatEventUpdate
@@ -690,7 +734,7 @@ export type ChatEventUpdate = Message<"qqbridge.v1.ChatEventUpdate"> & {
  * Use `create(ChatEventUpdateSchema)` to create a new message.
  */
 export const ChatEventUpdateSchema: GenMessage<ChatEventUpdate> = /*@__PURE__*/
-  messageDesc(file_qqbridge_v1_sync, 18);
+  messageDesc(file_qqbridge_v1_sync, 19);
 
 /**
  * "对方正在输入…"：只推给在线的客户端，几秒后自动消失。
@@ -719,7 +763,7 @@ export type TypingUpdate = Message<"qqbridge.v1.TypingUpdate"> & {
  * Use `create(TypingUpdateSchema)` to create a new message.
  */
 export const TypingUpdateSchema: GenMessage<TypingUpdate> = /*@__PURE__*/
-  messageDesc(file_qqbridge_v1_sync, 19);
+  messageDesc(file_qqbridge_v1_sync, 20);
 
 /**
  * @generated from message qqbridge.v1.OutboxUpdate
@@ -741,7 +785,7 @@ export type OutboxUpdate = Message<"qqbridge.v1.OutboxUpdate"> & {
  * Use `create(OutboxUpdateSchema)` to create a new message.
  */
 export const OutboxUpdateSchema: GenMessage<OutboxUpdate> = /*@__PURE__*/
-  messageDesc(file_qqbridge_v1_sync, 20);
+  messageDesc(file_qqbridge_v1_sync, 21);
 
 /**
  * @generated from message qqbridge.v1.DialogUpdate
@@ -763,7 +807,7 @@ export type DialogUpdate = Message<"qqbridge.v1.DialogUpdate"> & {
  * Use `create(DialogUpdateSchema)` to create a new message.
  */
 export const DialogUpdateSchema: GenMessage<DialogUpdate> = /*@__PURE__*/
-  messageDesc(file_qqbridge_v1_sync, 21);
+  messageDesc(file_qqbridge_v1_sync, 22);
 
 /**
  * @generated from message qqbridge.v1.PeerUpdate
@@ -785,7 +829,7 @@ export type PeerUpdate = Message<"qqbridge.v1.PeerUpdate"> & {
  * Use `create(PeerUpdateSchema)` to create a new message.
  */
 export const PeerUpdateSchema: GenMessage<PeerUpdate> = /*@__PURE__*/
-  messageDesc(file_qqbridge_v1_sync, 22);
+  messageDesc(file_qqbridge_v1_sync, 23);
 
 /**
  * @generated from message qqbridge.v1.TombstoneUpdate
@@ -807,7 +851,7 @@ export type TombstoneUpdate = Message<"qqbridge.v1.TombstoneUpdate"> & {
  * Use `create(TombstoneUpdateSchema)` to create a new message.
  */
 export const TombstoneUpdateSchema: GenMessage<TombstoneUpdate> = /*@__PURE__*/
-  messageDesc(file_qqbridge_v1_sync, 23);
+  messageDesc(file_qqbridge_v1_sync, 24);
 
 /**
  * @generated from message qqbridge.v1.ChatMessageUpdate
@@ -834,7 +878,7 @@ export type ChatMessageUpdate = Message<"qqbridge.v1.ChatMessageUpdate"> & {
  * Use `create(ChatMessageUpdateSchema)` to create a new message.
  */
 export const ChatMessageUpdateSchema: GenMessage<ChatMessageUpdate> = /*@__PURE__*/
-  messageDesc(file_qqbridge_v1_sync, 24);
+  messageDesc(file_qqbridge_v1_sync, 25);
 
 /**
  * @generated from message qqbridge.v1.Heartbeat
@@ -856,7 +900,7 @@ export type Heartbeat = Message<"qqbridge.v1.Heartbeat"> & {
  * Use `create(HeartbeatSchema)` to create a new message.
  */
 export const HeartbeatSchema: GenMessage<Heartbeat> = /*@__PURE__*/
-  messageDesc(file_qqbridge_v1_sync, 25);
+  messageDesc(file_qqbridge_v1_sync, 26);
 
 /**
  * @generated from message qqbridge.v1.Resync
@@ -869,7 +913,7 @@ export type Resync = Message<"qqbridge.v1.Resync"> & {
  * Use `create(ResyncSchema)` to create a new message.
  */
 export const ResyncSchema: GenMessage<Resync> = /*@__PURE__*/
-  messageDesc(file_qqbridge_v1_sync, 26);
+  messageDesc(file_qqbridge_v1_sync, 27);
 
 /**
  * 类 Telegram 的增量同步（docs/design.md 4.7）。

@@ -381,6 +381,15 @@ public nonisolated struct Qqbridge_V1_SubscribeResponse: Sendable {
     set {event = .settings(newValue)}
   }
 
+  /// 发件箱里的视频、文件正在从服务端传往 QQ 的进度（临时事件，同一条最多约每 0.5 秒一次）。
+  public var outboxProgress: Qqbridge_V1_OutboxProgressUpdate {
+    get {
+      if case .outboxProgress(let v)? = event {return v}
+      return Qqbridge_V1_OutboxProgressUpdate()
+    }
+    set {event = .outboxProgress(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Event: Equatable, Sendable {
@@ -404,6 +413,8 @@ public nonisolated struct Qqbridge_V1_SubscribeResponse: Sendable {
     case mediaProgress(Qqbridge_V1_MediaProgressUpdate)
     /// 账号设置变了（占 pts）。
     case settings(Qqbridge_V1_SettingsUpdate)
+    /// 发件箱里的视频、文件正在从服务端传往 QQ 的进度（临时事件，同一条最多约每 0.5 秒一次）。
+    case outboxProgress(Qqbridge_V1_OutboxProgressUpdate)
 
   }
 
@@ -459,6 +470,26 @@ public nonisolated struct Qqbridge_V1_MediaProgressUpdate: Sendable {
 
   /// 视频：边下边播的签名链接（相对服务端地址，支持 Range，没下到的部分会等）；不能边下边播时为空。
   public var liveURL: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Qqbridge_V1_OutboxProgressUpdate: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 对应 OutboxEntry 的 chat_id 和 client_random_id。
+  public var chatID: Int64 = 0
+
+  public var clientRandomID: Int64 = 0
+
+  /// 已传给 QQ / 总字节（总数不知道时为 0）。不保证每次发送都有；发送结果以 OutboxEntry 的状态为准。
+  public var sent: UInt64 = 0
+
+  public var total: UInt64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1223,7 +1254,7 @@ nonisolated extension Qqbridge_V1_SubscribeRequest: SwiftProtobuf.Message, Swift
 
 nonisolated extension Qqbridge_V1_SubscribeResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SubscribeResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}difference\0\u{1}dialog\0\u{1}peer\0\u{1}tombstone\0\u{3}chat_message\0\u{1}heartbeat\0\u{1}resync\0\u{1}outbox\0\u{3}chat_event\0\u{1}typing\0\u{1}call\0\u{3}media_ready\0\u{3}media_progress\0\u{1}settings\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}difference\0\u{1}dialog\0\u{1}peer\0\u{1}tombstone\0\u{3}chat_message\0\u{1}heartbeat\0\u{1}resync\0\u{1}outbox\0\u{3}chat_event\0\u{1}typing\0\u{1}call\0\u{3}media_ready\0\u{3}media_progress\0\u{1}settings\0\u{3}outbox_progress\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1413,6 +1444,19 @@ nonisolated extension Qqbridge_V1_SubscribeResponse: SwiftProtobuf.Message, Swif
           self.event = .settings(v)
         }
       }()
+      case 15: try {
+        var v: Qqbridge_V1_OutboxProgressUpdate?
+        var hadOneofValue = false
+        if let current = self.event {
+          hadOneofValue = true
+          if case .outboxProgress(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.event = .outboxProgress(v)
+        }
+      }()
       default: break
       }
     }
@@ -1479,6 +1523,10 @@ nonisolated extension Qqbridge_V1_SubscribeResponse: SwiftProtobuf.Message, Swif
     case .settings?: try {
       guard case .settings(let v)? = self.event else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
+    }()
+    case .outboxProgress?: try {
+      guard case .outboxProgress(let v)? = self.event else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
     }()
     case nil: break
     }
@@ -1596,6 +1644,51 @@ nonisolated extension Qqbridge_V1_MediaProgressUpdate: SwiftProtobuf.Message, Sw
     if lhs.total != rhs.total {return false}
     if lhs.sha256 != rhs.sha256 {return false}
     if lhs.liveURL != rhs.liveURL {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Qqbridge_V1_OutboxProgressUpdate: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".OutboxProgressUpdate"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}chat_id\0\u{3}client_random_id\0\u{1}sent\0\u{1}total\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt64Field(value: &self.chatID) }()
+      case 2: try { try decoder.decodeSingularInt64Field(value: &self.clientRandomID) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.sent) }()
+      case 4: try { try decoder.decodeSingularUInt64Field(value: &self.total) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.chatID != 0 {
+      try visitor.visitSingularInt64Field(value: self.chatID, fieldNumber: 1)
+    }
+    if self.clientRandomID != 0 {
+      try visitor.visitSingularInt64Field(value: self.clientRandomID, fieldNumber: 2)
+    }
+    if self.sent != 0 {
+      try visitor.visitSingularUInt64Field(value: self.sent, fieldNumber: 3)
+    }
+    if self.total != 0 {
+      try visitor.visitSingularUInt64Field(value: self.total, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Qqbridge_V1_OutboxProgressUpdate, rhs: Qqbridge_V1_OutboxProgressUpdate) -> Bool {
+    if lhs.chatID != rhs.chatID {return false}
+    if lhs.clientRandomID != rhs.clientRandomID {return false}
+    if lhs.sent != rhs.sent {return false}
+    if lhs.total != rhs.total {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

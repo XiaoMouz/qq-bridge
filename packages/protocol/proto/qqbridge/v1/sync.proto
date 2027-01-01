@@ -132,6 +132,8 @@ message SubscribeResponse {
     MediaProgressUpdate media_progress = 13;
     // 账号设置变了（占 pts）。
     SettingsUpdate settings = 14;
+    // 发件箱里的视频、文件正在从服务端传往 QQ 的进度（临时事件，同一条最多约每 0.5 秒一次）。
+    OutboxProgressUpdate outbox_progress = 15;
   }
 }
 
@@ -154,6 +156,15 @@ message MediaProgressUpdate {
   string sha256 = 8;
   // 视频：边下边播的签名链接（相对服务端地址，支持 Range，没下到的部分会等）；不能边下边播时为空。
   string live_url = 9;
+}
+
+message OutboxProgressUpdate {
+  // 对应 OutboxEntry 的 chat_id 和 client_random_id。
+  int64 chat_id = 1;
+  int64 client_random_id = 2;
+  // 已传给 QQ / 总字节（总数不知道时为 0）。不保证每次发送都有；发送结果以 OutboxEntry 的状态为准。
+  uint64 sent = 3;
+  uint64 total = 4;
 }
 
 message MediaReadyUpdate {
