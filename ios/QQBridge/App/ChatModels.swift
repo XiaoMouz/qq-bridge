@@ -638,6 +638,8 @@ struct Attachment: Identifiable {
   let payload: Payload
   /// 预览图（文件没有，用图标）。
   let preview: UIImage?
+  /// 视频时长（秒），不知道时为 0。
+  var duration: Double = 0
   var state: State = .ready
   /// 上传失败后仍保留本次发送的引用，重试不依赖已经清空的输入栏。
   var replyToSeq: Int64?

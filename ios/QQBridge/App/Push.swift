@@ -46,6 +46,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     print("APNs registration failed: \(error.localizedDescription)")
   }
 
+  #if !targetEnvironment(macCatalyst)
+  /// 后台上传有结果，系统把 App 唤醒（或重新拉起来，这时界面不一定会起来）。
+  func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                   completionHandler: @escaping () -> Void) {
+    nonisolated(unsafe) let done = completionHandler
+    AppModel.shared.launch()
+    guard identifier == UploadCenter.sessionIdentifier, let center = AppModel.shared.uploadCenter else {
+      completionHandler()
+      return
+    }
+    center.systemWoke { DispatchQueue.main.async { done() } }
+  }
+  #endif
+
   /// 已读同步：服务端在会话的已读位置推进后发的后台推送（server push/notifier.ts 的 onRead），
   /// 在 Mac、另一台设备上读了，这里收掉这个会话里已读范围内的通知、更新角标——App 没在运行也能收。
   /// 用带完成回调的版本（同 willPresent 的原因）。

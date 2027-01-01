@@ -222,7 +222,9 @@ struct ChatScreen: View {
       }
     }
     .modifier(AttachmentImportAlert(error: attachmentImportError))
+    #if targetEnvironment(macCatalyst)
     .modifier(AttachmentOutboxObserver(composer: composer, store: session.store, chatId: chatId))
+    #endif
     .onChange(of: callUsesAudio) { _, busy in if busy { voice.stop() } }
     .onChange(of: suppliedComposer.map(ObjectIdentifier.init), initial: true) { _, _ in
       if let suppliedComposer { composer = suppliedComposer }
@@ -1575,6 +1577,7 @@ struct ChatScreen: View {
   }
 
   private func sendAll() {
+    #if targetEnvironment(macCatalyst)
     let source = composer
     let queue = source.attachmentQueue
     guard !queue.isSending, queue.pendingImports == 0 else { return }
@@ -1600,13 +1603,38 @@ struct ChatScreen: View {
     for a in pending { source.update(a.id, .uploading(0)) }
     source.reset()
     clearCommittedText(sentText, in: source)
+    #else
+    let source = composer
+    guard source.attachmentQueue.pendingImports == 0 else { return }
+    guard !source.attachments.isEmpty, let uploads = model.uploads else {
+      sendText()
+      return
+    }
+    let segments = source.segments()
+    let sentText = source.text
+    var drafts = source.attachments.map(\.uploadDraft)
+    if !segments.isEmpty { drafts.append(UploadDraft(kind: .text, source: .text(segments))) }
+    do {
+      // 之后的上传、失败、重试都在气泡上，和这个页面无关。
+      try uploads.enqueue(drafts, chatId: chatId, replyTo: source.replyTo?.seq)
+    } catch {
+      sendError = "没能开始发送：\(LoadState.describe(error))"
+      return
+    }
+    scrollToBottomAfterSend()
+    source.attachments = []
+    source.reset()
+    clearCommittedText(sentText, in: source)
+    #endif
   }
 
+  #if targetEnvironment(macCatalyst)
   /// 上传并发出一个附件；成功后从预览条移除。
   private func send(_ a: Attachment, replyTo: Int64?, composer: Composer) async -> Bool {
     await AttachmentSending.send(a, chatId: chatId, replyTo: replyTo, composer: composer,
       service: SessionAttachmentSendingService(session: session))
   }
+  #endif
 
   private func sendText() {
     let composer = composer

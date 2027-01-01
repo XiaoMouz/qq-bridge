@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import QQBridgeKit
 import QQBridgeProto
+import UIKit
 
 @MainActor
 @Observable
@@ -135,6 +136,12 @@ final class AppModel {
   #endif
   private var eventsTask: Task<Void, Never>?
 
+  /// 附件的上传管理器（见 UploadCenter.swift）；Mac 用原来的附件条，这里一直是 nil。
+  private(set) var uploads: UploadManager?
+  #if !targetEnvironment(macCatalyst)
+  @ObservationIgnored private(set) var uploadCenter: UploadCenter?
+  #endif
+
   var session: Session? {
     if case .ready(let s) = phase { return s }
     return nil
@@ -152,7 +159,15 @@ final class AppModel {
   /// 启动：钥匙串里有令牌就直接进去，没有就去登录页。
   func launch() {
     guard case .launching = phase else { return }
-    if var saved = try? tokens.load() {
+    let loaded: (config: ServerConfig, token: String)?
+    do { loaded = try tokens.load() } catch {
+      #if !targetEnvironment(macCatalyst)
+      // 手机重启后还没解锁过，后台上传传完就把 App 拉起来了：钥匙串读不了不等于没登录，等打开 App 时再读。
+      if !UIApplication.shared.isProtectedDataAvailable { return }
+      #endif
+      loaded = nil
+    }
+    if var saved = loaded {
       #if DEBUG
       // 调试：启动参数 -debugServerURL http://127.0.0.1:<端口> 只在这次运行里换服务端地址（不写回钥匙串），
       // 用来经本机弱网代理实测整个 App。
@@ -204,6 +219,11 @@ final class AppModel {
     // 不保留缓存就连搜索记录一起清；保留时留着，下次登录如果换了 QQ 号由 setOwner 丢掉。
     if clearCache { searchHistory.clearAll() }
     await phoneNotifications.detach()
+    #if !targetEnvironment(macCatalyst)
+    await uploadCenter?.shutdown()
+    uploadCenter = nil
+    uploads = nil
+    #endif
     await session.logout(tokens: tokens, clearCache: clearCache)
     phase = .loggedOut
   }
@@ -256,6 +276,12 @@ final class AppModel {
   }
 
   private func enter(_ session: Session) {
+    #if !targetEnvironment(macCatalyst)
+    let center = UploadCenter(session: session, container: container)
+    uploadCenter = center
+    uploads = center.manager
+    center.startIfForeground()
+    #endif
     phase = .ready(session)
     searchHistory.setOwner(qqAccount?.uin)
     calls.session = session
@@ -295,6 +321,8 @@ final class AppModel {
           MediaProgress.shared.finished(m)
         case .mediaProgress(let m):
           MediaProgress.shared.update(m)
+        case .outboxProgress(let p):
+          self.uploads?.relayProgress(p)
         }
       }
     }

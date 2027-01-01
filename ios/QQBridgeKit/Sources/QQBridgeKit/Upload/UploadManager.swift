@@ -74,6 +74,13 @@ public final class UploadManager {
     public var totalBytes: Int64
     /// 只有一个时是它的种类。
     public var kind: TransferKind
+
+    public init(count: Int, sentBytes: Int64, totalBytes: Int64, kind: TransferKind) {
+      self.count = count
+      self.sentBytes = sentBytes
+      self.totalBytes = totalBytes
+      self.kind = kind
+    }
   }
 
   /// 没传完停下来的一条（通知用）。
@@ -81,6 +88,12 @@ public final class UploadManager {
     public let chatId: Int64
     public let kind: TransferKind
     public let reason: TransferFailure
+
+    public init(chatId: Int64, kind: TransferKind, reason: TransferFailure) {
+      self.chatId = chatId
+      self.kind = kind
+      self.reason = reason
+    }
   }
 
   private var items: [Int64: TransferItem] = [:]
@@ -90,6 +103,8 @@ public final class UploadManager {
   @ObservationIgnored public var onActivityChange: (() -> Void)?
   /// 第一段停住了，不会自己接着传。
   @ObservationIgnored public var onStopped: (([Stopped]) -> Void)?
+  /// 一条附件换段、发出、失败（旁白播报用），每次变化只回调一次。
+  @ObservationIgnored public var onMilestone: ((TransferItem) -> Void)?
 
   @ObservationIgnored private let api: APIClient
   @ObservationIgnored private let store: LocalStore
@@ -110,6 +125,7 @@ public final class UploadManager {
   /// 这一轮上传（从空闲到全部传完）里的附件：id → 大小。
   @ObservationIgnored private var round: [Int64: Int64] = [:]
   @ObservationIgnored private var observation: Task<Void, Never>?
+  @ObservationIgnored private var starting = false
   @ObservationIgnored private var started = false
   @ObservationIgnored private var stopped = false
   @ObservationIgnored private var isBackground = false
@@ -196,7 +212,8 @@ public final class UploadManager {
 
   /// 接着上次的传。inBackground：系统为了后台上传把 App 拉起来的，不算「关掉后重新打开」，不看 1 小时。
   public func start(inBackground: Bool = false) async {
-    guard !started, !stopped else { return }
+    guard !starting, !stopped else { return }
+    starting = true
     isBackground = inBackground
     // 没有任务对应的目录（例如上次删到一半）。列目录和取任务表在同一步里做完，不会误删刚点发送的。
     let orphans = ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
@@ -446,6 +463,7 @@ public final class UploadManager {
     let item: TransferItem
     if let existing = items[record.clientRandomId] { item = existing } else {
       item = TransferItem(record, directory: directory, stage: .waiting, revealed: revealed)
+      item.onMilestone = { [weak self] in self?.onMilestone?($0) }
       items[record.clientRandomId] = item
       chats[record.chatId, default: []].append(item)
     }

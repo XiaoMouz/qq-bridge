@@ -52,7 +52,7 @@ struct SettingsView: View {
             Button("退出并清除本机缓存", role: .destructive) { Task { await model.logout(clearCache: true) } }
             Button("取消", role: .cancel) {}
           } message: {
-            Text("保留缓存：下次登录同一个 QQ 号时会话、消息和图片不用重新下载；换了号会自动清掉。")
+            Text(logoutNote)
           }
         }
       }
@@ -66,6 +66,12 @@ struct SettingsView: View {
       .platformRefreshable { await loadStatus() }
       .sheet(isPresented: $showQqLogin, onDismiss: { Task { await loadStatus() } }) { QqLoginSheet(session: session) }
     }
+  }
+
+  private var logoutNote: String {
+    let cache = "保留缓存：下次登录同一个 QQ 号时会话、消息和图片不用重新下载；换了号会自动清掉。"
+    guard let count = model.uploads?.unfinishedCount, count > 0 else { return cache }
+    return "有 \(count) 个附件还没传完，退出后会丢失。\n" + cache
   }
 
   /// Mac 开独立的扫码窗口，iOS 弹表单。

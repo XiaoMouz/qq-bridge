@@ -86,6 +86,8 @@ targets:
         # voip：来电的 VoIP 推送（PushKit）交给 CallKit。
         # remote-notification：已读同步的后台推送（在别的设备上读了，收掉这里的通知）。
         UIBackgroundModes: [audio, voip, remote-notification]
+        # 发附件时的系统进度界面（BGContinuedProcessingTask，见 App/UploadCenter.swift）。
+        BGTaskSchedulerPermittedIdentifiers: [com.xiaomouz.betterchat.upload.*]
         # 新版本提示：iOS 发布流水线上传 TestFlight 后写的版本信息（见 App/AppUpdate.swift、ios/release-testflight.sh）。
         BCUpdateInfoURL: https://update.mou.best/betterchat/ios/arm64/latest.json
         # 通讯通知（通知左边显示发送者头像）：通知扩展用发消息的意图生成通知内容。

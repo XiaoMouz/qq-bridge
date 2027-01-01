@@ -4,6 +4,10 @@
 <dict>
 	<key>BCUpdateInfoURL</key>
 	<string>https://update.mou.best/betterchat/ios/arm64/latest.json</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.xiaomouz.betterchat.upload.*</string>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh-Hans</string>
 	<key>CFBundleDisplayName</key>

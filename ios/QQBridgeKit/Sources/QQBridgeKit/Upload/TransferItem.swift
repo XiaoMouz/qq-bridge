@@ -91,6 +91,16 @@ public enum TransferStage: Sendable, Equatable {
     }
   }
   public var isFailed: Bool { if case .failed = self { true } else { false } }
+  /// 走到哪一步了：0 第一段、1 第二段、2 发出、3 / 4 两段各自的失败。
+  fileprivate var milestone: Int {
+    switch self {
+    case .preparing, .waiting, .uploading, .paused: 0
+    case .queued, .relaying, .confirming: 1
+    case .sent: 2
+    case .failed(.first, _, _): 3
+    case .failed(.second, _, _): 4
+    }
+  }
   /// 第一段还在进行（失败的不算）。
   public var isSendingFromPhone: Bool { isFirstSegment && !isFailed }
 }
@@ -114,7 +124,13 @@ public final class TransferItem: Identifiable {
   public nonisolated let fileURL: URL?
   public nonisolated let thumbURL: URL?
 
-  public internal(set) var stage: TransferStage
+  public internal(set) var stage: TransferStage {
+    didSet {
+      guard kind.isMedia, oldValue.milestone != stage.milestone, stage.milestone != 0 else { return }
+      onMilestone?(self)
+    }
+  }
+  @ObservationIgnored var onMilestone: ((TransferItem) -> Void)?
   /// 第一段已传的字节。
   public internal(set) var sentBytes: Int64
   /// 第二段已传给 QQ 的字节；nil = 没有收到过进度。只进不退，服务端从头重试时归零。

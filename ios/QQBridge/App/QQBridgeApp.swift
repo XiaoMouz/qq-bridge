@@ -32,7 +32,10 @@ struct QQBridgeApp: App {
     }
     .onChange(of: scenePhase) { _, phase in
       guard !AppDelegate.isRunningStateTests else { return }
+      // 启动时钥匙串还锁着（见 AppModel.launch）：现在再试一次。
+      if phase == .active { model.launch() }
       model.setActive(phase == .active)
+      model.uploadCenter?.scenePhaseChanged(phase)
       // 新版本提示：启动、回到前台时，距上次检查超过 6 小时才查（见 AppUpdate.swift）。
       if phase == .active { AppUpdate.shared.checkIfDue() }
     }

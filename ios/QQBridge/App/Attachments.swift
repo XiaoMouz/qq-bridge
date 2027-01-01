@@ -1,5 +1,6 @@
 // 附件：选好的照片、视频、文件，粘贴、拖进来的图片，先放进输入框上方的预览条，点发送时才上传、发出。
-// 发送时预览条上显示每个的上传进度，发完的从预览条里消失；失败的留着并标红，可以删掉或再点发送重试。
+// iPhone / iPad：点发送就交给上传管理器，预览条马上清空，进度和失败都显示在聊天里的气泡上（TransferViews.swift）。
+// Mac：发送时预览条上显示每个的上传进度，发完的从预览条里消失；失败的留着并标红，可以删掉或再点发送重试。
 import AVFoundation
 import PhotosUI
 import QQBridgeKit
@@ -12,7 +13,7 @@ enum AttachmentLoader {
   static func load(_ item: PhotosPickerItem) async -> Attachment? {
     if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
       guard let movie = try? await item.loadTransferable(type: MovieFile.self) else { return nil }
-      return Attachment(payload: .video(movie.url), preview: await videoFrame(movie.url))
+      return await video(movie.url)
     }
     guard let raw = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: raw) else { return nil }
     return Attachment(payload: .image(ChatScreen.jpeg(image) ?? raw), preview: thumbnail(image))
@@ -39,7 +40,7 @@ enum AttachmentLoader {
     }
     keepCopy = true
     if type?.conforms(to: .movie) == true {
-      return Attachment(payload: .video(copy), preview: await videoFrame(copy))
+      return await video(copy)
     }
     return Attachment(payload: .file(copy, name: url.lastPathComponent), preview: nil)
   }
@@ -154,6 +155,12 @@ enum AttachmentLoader {
     image.preparingThumbnail(of: CGSize(width: 240, height: 240 * image.size.height / max(image.size.width, 1))) ?? image
   }
 
+  static func video(_ url: URL) async -> Attachment {
+    var attachment = Attachment(payload: .video(url), preview: await videoFrame(url))
+    attachment.duration = (try? await AVURLAsset(url: url).load(.duration).seconds).flatMap { $0.isFinite ? $0 : nil } ?? 0
+    return attachment
+  }
+
   static func videoFrame(_ url: URL) async -> UIImage? {
     let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
     generator.appliesPreferredTrackTransform = true
@@ -200,35 +207,18 @@ struct AttachmentTray: View {
             if case .video = a.payload {
               Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(.white).shadow(radius: 3)
             }
-            switch a.state {
-            case .uploading(let p):
-              Color.black.opacity(0.35)
-              TransferRing(progress: p).tint(.white).frame(width: 28, height: 28)
-            case .failed:
-              Color.red.opacity(0.35)
-              Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.white)
-            case .queued:
-              Color.black.opacity(0.35)
-              Image(systemName: "clock.fill").foregroundStyle(.white)
-                .accessibilityLabel("等待发送确认")
-                .help("已提交，等待发送确认")
-            case .ready:
-              EmptyView()
-            }
           }
           .frame(width: 72, height: 72)
           .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
           .overlay(alignment: .topTrailing) {
-            if !isUploading(a) {
-              Button { composer.attachments.removeAll { $0.id == a.id } } label: {
-                Image(systemName: "xmark.circle.fill")
-                  .symbolRenderingMode(.palette)
-                  .foregroundStyle(.white, .black.opacity(0.6))
-                  .font(.system(size: 18))
-              }
-              .accessibilityLabel("移除第 \(index + 1) 个附件：\(attachmentName(a))")
-              .offset(x: 5, y: -5)
+            Button { composer.attachments.removeAll { $0.id == a.id } } label: {
+              Image(systemName: "xmark.circle.fill")
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .black.opacity(0.6))
+                .font(.system(size: 18))
             }
+            .accessibilityLabel("移除第 \(index + 1) 个附件：\(attachmentName(a))")
+            .offset(x: 5, y: -5)
           }
         }
       }
@@ -236,11 +226,6 @@ struct AttachmentTray: View {
       .padding(.top, 6)
     }
     #endif
-  }
-
-  private func isUploading(_ a: Attachment) -> Bool {
-    if case .uploading = a.state { return true }
-    return false
   }
 
   private func attachmentName(_ a: Attachment) -> String {
@@ -252,6 +237,39 @@ struct AttachmentTray: View {
     }
   }
 }
+
+#if !targetEnvironment(macCatalyst)
+extension Attachment {
+  /// 点发送时交给上传管理器的一项。
+  var uploadDraft: UploadDraft {
+    switch payload {
+    case .image(let data):
+      let gif = data.starts(with: [0x47, 0x49, 0x46])
+      let size = Self.pixelSize(data) ?? preview?.size ?? .zero
+      return UploadDraft(kind: .image, source: .data(data), name: gif ? "image.gif" : "photo.jpg", mime: gif ? "image/gif" : "image/jpeg",
+                         width: Int(size.width), height: Int(size.height))
+    case .video(let url):
+      return UploadDraft(kind: .video, source: .file(url), name: url.lastPathComponent, mime: "video/mp4",
+                         thumbnail: preview?.jpegData(compressionQuality: 0.8), width: Int(preview?.size.width ?? 0),
+                         height: Int(preview?.size.height ?? 0), duration: duration)
+    case .file(let url, let name):
+      let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+      return UploadDraft(kind: .file, source: .file(url), name: name, mime: mime)
+    case .stored(let sha, let sticker):
+      return UploadDraft(kind: .stored, source: .stored(sha256: sha, sticker: sticker))
+    }
+  }
+
+  /// 只读文件头，不解码。
+  private static func pixelSize(_ data: Data) -> CGSize? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let width = info[kCGImagePropertyPixelWidth] as? Int, let height = info[kCGImagePropertyPixelHeight] as? Int
+    else { return nil }
+    return CGSize(width: width, height: height)
+  }
+}
+#endif
 
 /// 相册里的视频：拷到临时目录再传（系统给的文件在回调结束后会被删）。
 struct MovieFile: Transferable {
