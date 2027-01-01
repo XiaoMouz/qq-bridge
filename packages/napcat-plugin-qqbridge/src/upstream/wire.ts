@@ -20,7 +20,9 @@ export type PluginFrame =
   | HelloFrame
   | { t: 'events'; list: QueuedEvent[] }
   | { t: 'res'; id: string; ok: true; data: unknown }
-  | { t: 'res'; id: string; ok: false; error: string };
+  | { t: 'res'; id: string; ok: false; error: string }
+  /** x.send 进行中：这条消息的媒体已传给 QQ 多少字节（id = clientRandomId，total = 0 表示不知道）。丢了不补；旧服务端会忽略。 */
+  | { t: 'progress'; id: string; sent: number; total: number };
 
 export type ServerFrame =
   /** resume：服务端已持久保存的最大游标。reset = true 表示服务端的记录比插件新（例如插件数据目录被还原），插件应换一个新队列 id 重新开始。 */

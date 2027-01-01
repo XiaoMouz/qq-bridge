@@ -62,7 +62,8 @@ describe('Sender (x.send)', () => {
     expect(calls.filter((c) => c.name === 'send_group_msg')).toHaveLength(1);
     expect(calls[0]!.params).toEqual({ group_id: 123456, message: params.message });
 
-    // 插件重启：从磁盘恢复已发送记录。
+    // QQ 进程重启：从磁盘恢复已发送记录（热重载时直接沿用进程里的，这里清掉模拟新进程）。
+    delete (globalThis as any)[Symbol.for('qqbridge.sender.state')];
     const restarted = new Sender(ctx, { lookup: () => undefined }, dir, logger);
     expect(await restarted.send(params)).toEqual(await first);
     expect(calls.filter((c) => c.name === 'send_group_msg')).toHaveLength(1);

@@ -87,6 +87,11 @@ export class UpstreamLink {
     if (this.welcomed) this.pump();
   }
 
+  /** 发送进度：只对此刻有意义，没连上就丢掉，不进队列。 */
+  progress(id: string, sent: number, total: number): void {
+    if (this.welcomed && this.ws) this.send(this.ws, { t: 'progress', id, sent, total });
+  }
+
   get state(): LinkState {
     return {
       connected: this.ws?.readyState === WebSocket.OPEN,

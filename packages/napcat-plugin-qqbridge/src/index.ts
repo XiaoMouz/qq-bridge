@@ -7,7 +7,7 @@ import { CaptureWriter } from './capture.js';
 import { AvsdkBridge } from './call/avsdk-bridge.js';
 import { loadConfig } from './config.js';
 import { ControlServer } from './control-server.js';
-import { selfInfo } from './core.js';
+import { selfInfo, uidByUin } from './core.js';
 import type { NapCatPluginContext, OB11Event } from './napcat.js';
 import { Probe } from './probe.js';
 import { runCleanup, scheduleCleanup, stopCleanup } from './qq-cleanup.js';
@@ -16,6 +16,7 @@ import { EventForwarder } from './upstream/forwarder.js';
 import { createHandlers } from './upstream/handlers.js';
 import { UpstreamLink, type RpcHandler } from './upstream/link.js';
 import { UpstreamQueue } from './upstream/queue.js';
+import { SendTracker } from './upstream/send-tracker.js';
 import { Sender } from './upstream/sender.js';
 
 declare const __QQBRIDGE_PLUGIN_VERSION__: string | undefined;
@@ -25,6 +26,7 @@ interface Upstream {
   queue: UpstreamQueue;
   link: UpstreamLink;
   forwarder: EventForwarder;
+  tracker: SendTracker;
 }
 
 interface Runtime {
@@ -117,10 +119,15 @@ function startUpstream(ctx: NapCatPluginContext, url: string | null, token: stri
     logger: ctx.logger,
   });
   const forwarder = new EventForwarder(ctx, queue, link, ctx.logger);
-  const sender = new Sender(ctx, forwarder, path.join(ctx.dataPath, 'upstream'), ctx.logger);
+  const tracker = new SendTracker(ctx.core, ctx.logger, {
+    report: (id, sent, total) => link.progress(id, sent, total),
+    resolveUid: (uin) => uidByUin(ctx.core, uin),
+  });
+  tracker.start();
+  const sender = new Sender(ctx, forwarder, path.join(ctx.dataPath, 'upstream'), ctx.logger, { tracker });
   Object.assign(handlers, createHandlers(ctx, { sender, calls }));
   link.start();
-  return { queue, link, forwarder };
+  return { queue, link, forwarder, tracker };
 }
 
 export async function plugin_cleanup(): Promise<void> {
@@ -130,6 +137,7 @@ export async function plugin_cleanup(): Promise<void> {
   if (!current) return;
   current.calls?.stop();
   if (current.upstream) {
+    current.upstream.tracker.stop();
     await current.upstream.link.stop();
     current.upstream.queue.close();
   }

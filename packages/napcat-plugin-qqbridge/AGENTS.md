@@ -16,7 +16,8 @@
 | `src/upstream/link.ts` / `queue.ts` / `wire.ts` | 到服务端的 WebSocket：事件先进本地持久队列，按服务端确认的游标续传。`wire.ts` 和服务端的 `upstream/wire.ts` 必须同步改 |
 | `src/upstream/forwarder.ts` | OneBot 事件 → 队列（补齐原始字段） |
 | `src/upstream/handlers.ts` | 服务端能调的动作：`x.history`、`x.send`、`x.react`、`x.forward*`、`x.ptt_text`、`x.ai_voices`、`x.reaction_users`、`x.call.*`、`ob11`（透传 OneBot 动作）… |
-| `src/upstream/sender.ts` | 发送（按 client_random_id 去重） |
+| `src/upstream/sender.ts` | 发送（按 client_random_id 去重；NapCat 超时后先向 QQ 确认那条消息的状态再给结果） |
+| `src/upstream/send-tracker.ts` | 把内核的消息、上传进度事件对到正在进行的发送上：报进度、提供 msgId 供确认。拿不准就不报 |
 | `src/call/avsdk-bridge.ts` | 通话信令桥：内核 AVSDK 监听 ⇄ AV Host；来电 / 接听 / 拒接 / 挂断 / 打出去 / 群语音。指令和事件含义见 [docs/calls.md](../../docs/calls.md) |
 | `src/call/accept-params.ts` | 接听参数映射（改写自 maibot，GPL-3.0，自用不分发） |
 | `test/` | vitest（不需要 QQ） |
