@@ -12,6 +12,7 @@ Swift 6（严格并发）、SwiftUI + UIKit 聊天列表，iOS 26+。XcodeGen �
 | `App/ChatHistoryPagination.swift` / `ChatMessageJump.swift` / `ChatHistoryFailure.swift` | 历史分页、消息定位任务及显式重试；定位等列表观察通知，不轮询 UI |
 | `App/MessageRow.swift` | 一行消息：气泡、排版块（文字、图片、语音、视频、文件、卡片…）、时间位置、回应、@ 徽章、小黄脸 |
 | `App/ComposerField.swift` / `ComposerViews.swift` / `VoiceRecorder.swift` / `Attachments.swift` / `DroppedItem.swift` / `CameraPicker.swift` | 输入框（实体键盘回车发送、粘贴媒体）、录音生命周期、附件条、相机 |
+| `App/UploadCenter.swift` / `TransferViews.swift` | iPhone / iPad 发附件：上传管理器的系统接线（后台 URLSession、`BGContinuedProcessingTask`、停住时的通知）；气泡和会话列表上的两段进度。逻辑在 QQBridgeKit 的 `Upload/`。Mac 仍走附件条（`AttachmentSending.swift`） |
 | `App/ImageViewer.swift` / `MediaAndSearch.swift` / `MediaPopover.swift` / `MediaViews.swift` / `MediaReady.swift` | 看大图、查看器呈现（`mediaViewer`）、视频播放、聊天记录、表情面板、转发选会话（`ChatPicker`）、媒体缓存显示、等服务端 `mediaReady` 推送 |
 | `App/ChatExtras.swift` / `GroupContentViews.swift` / `GroupFilesView.swift` / `ProfileViews.swift` / `ContactsViews.swift` | 查找聊天记录、共享媒体、群公告 / 精华 / 文件 / 相册、资料页、联系人、@ 选人 |
 | `App/SuperFace.swift` / `ReactionPicker.swift` / `QQFaceNames.swift` | 超级表情动画、表情回应面板、表情名字（`tools/qface-sync.py --ios` 生成，不手改） |

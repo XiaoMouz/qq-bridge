@@ -20,6 +20,8 @@ struct MessageContext {
   /// 名字、头像、被回复消息的内存缓存：滚动时不在主线程查数据库。
   let lookup: ChatLookup
   let bubbleFrames: BubbleFrames
+  /// 正在发的附件（iPhone / iPad，见 TransferViews.swift）。
+  var transfers = TransferSource()
   @MainActor var transcripts: VoiceTranscripts { .shared }
 
   /// 显示名：我 > 群名片 / 昵称 > 联系人备注 / 昵称 > 这一页里见到的名字（发消息时的名片、事件里记下的）> 号码。
@@ -199,6 +201,8 @@ struct MessageBubbleRow: View {
   /// 还在发件箱里（发送中 / 失败）：message 是按它拼出来的，没有 seq。
   var outbox: Qqbridge_V1_OutboxEntry? = nil
 
+  /// 由上传管理器负责的（附件，和同一次发送里排在后面的文字）。
+  private var transfer: TransferItem? { outbox.flatMap { context.transfers.item($0.clientRandomID) } }
   private var outgoing: Bool { message.senderID == context.selfUin }
   private var recalled: Bool { message.state == .recalled }
 
@@ -232,8 +236,12 @@ struct MessageBubbleRow: View {
         // 撤回的消息照样显示，旁边标"已撤回"（服务端保留了原内容）。
         HStack(alignment: .bottom, spacing: 6) {
           if recalled, outgoing { RecalledTag(text: recalledText) }
-          if let outbox { OutboxStatus(entry: outbox, session: context.session) }
-          MessageContent(message: message, context: context, outgoing: outgoing)
+          if let transfer, transfer.kind.isMedia {
+            TransferFailureBadge(item: transfer, source: context.transfers)
+          } else if let outbox {
+            OutboxStatus(entry: outbox, session: context.session, retry: transfer.map { item in { context.transfers.retry(item) } })
+          }
+          MessageContent(message: message, context: context, outgoing: outgoing, transfer: transfer)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(MessageRow.space)) } action: { frame in
               if outbox == nil { context.bubbleFrames.set(message.seq, frame) }
             }
@@ -242,12 +250,15 @@ struct MessageBubbleRow: View {
             .contentShape(Rectangle())
             // 按在 @ 徽章上的长按归徽章（打开资料卡），这时气泡不弹菜单。
             .contextMenu {
-              if let outbox { OutboxMenu(entry: outbox, text: message.text, session: context.session) }
+              if let transfer { TransferMenu(item: transfer, text: message.text, source: context.transfers) }
+              else if let outbox { OutboxMenu(entry: outbox, text: message.text, session: context.session) }
               else if MentionPress.shared.seq != message.seq { menu }
             }
           if recalled, !outgoing { RecalledTag(text: recalledText) }
         }
-        if let outbox, outbox.state == .failed {
+        if let transfer, transfer.kind.isMedia {
+          TransferStatusRow(item: transfer, source: context.transfers)
+        } else if let outbox, outbox.state == .failed {
           Text(outbox.error.isEmpty ? "发送失败，点 ! 重新发送" : "发送失败：\(outbox.error)")
             .font(.caption2).foregroundStyle(.red).lineLimit(2).multilineTextAlignment(.trailing)
         }
@@ -460,6 +471,8 @@ struct MessageContent: View {
   let message: Qqbridge_V1_Message
   let context: MessageContext
   let outgoing: Bool
+  /// 正在发的附件：图片、视频、文件这一块显示本机的原件和进度。
+  var transfer: TransferItem? = nil
 
   var body: some View {
     let blocks = Block.make(message.segments, context: context)
@@ -469,7 +482,11 @@ struct MessageContent: View {
     VStack(alignment: .leading, spacing: 6) {
       ForEach(blocks.indices, id: \.self) { i in
         // 发送时间放在气泡右下角：最后是文字时在最后一行末尾留出时间的位置（和 Telegram 一样，放得下就同一行）。
+        if let transfer, transfer.kind.isMedia, let media = blocks[i].media {
+          TransferBlock(item: transfer, media: media, context: context)
+        } else {
         BlockView(block: blocks[i], context: context, outgoing: outgoing, message: message.seq == 0 ? nil : message, timeReserve: place == .inline && i == blocks.count - 1 ? time : nil, blockIndex: i)
+        }
       }
     }
     // 单独一行时：底下留出一行的高度（不占宽度，气泡不会因此被撑宽），时间画在右下角。
@@ -549,6 +566,16 @@ enum Block {
     case .image(let i): i.sticker
     case .text(let runs): Inline.jumboFaces(runs) != nil
     default: false
+    }
+  }
+
+  /// 图片（不含表情）、视频、文件的媒体。
+  var media: Qqbridge_V1_MediaInfo? {
+    switch self {
+    case .image(let i): i.media
+    case .video(let v): v.media
+    case .file(let f): f.media
+    default: nil
     }
   }
 
@@ -863,12 +890,15 @@ struct MediaThumb: View {
     return nil
   }
 
+  /// 气泡里的大小：长边 220，比例限制在 0.4–2.5。
+  static func frame(width: CGFloat, height: CGFloat) -> CGSize {
+    let ratio = min(max(max(width, 1) / max(height, 1), 0.4), 2.5)
+    let side: CGFloat = 220
+    return ratio >= 1 ? CGSize(width: side, height: side / ratio) : CGSize(width: side * ratio, height: side)
+  }
+
   var body: some View {
-    let w = CGFloat(max(width, media.width, 1))
-    let h = CGFloat(max(height, media.height, 1))
-    let ratio = min(max(w / h, 0.4), 2.5)
-    let maxW: CGFloat = 220
-    let size = ratio >= 1 ? CGSize(width: maxW, height: maxW / ratio) : CGSize(width: maxW * ratio, height: maxW)
+    let size = Self.frame(width: CGFloat(max(width, media.width, 1)), height: CGFloat(max(height, media.height, 1)))
     CachedImage(sha256: displaySha, chatId: chatId, maxPixel: 720, animated: localOriginal) {
       ZStack {
         Rectangle().fill(.quaternary)
@@ -1359,12 +1389,14 @@ enum OutgoingPreview {
 struct OutboxStatus: View {
   let entry: Qqbridge_V1_OutboxEntry
   let session: Session
+  /// 由上传管理器重发的（排在附件后面的文字）；nil 时直接重发。
+  var retry: (() -> Void)? = nil
 
   var body: some View {
     switch entry.state {
     case .failed:
       Button {
-        Task { try? await session.sender.resend(entry) }
+        if let retry { retry() } else { Task { try? await session.sender.resend(entry) } }
       } label: {
         Image(systemName: "exclamationmark.circle.fill").font(.title3).foregroundStyle(.red)
       }

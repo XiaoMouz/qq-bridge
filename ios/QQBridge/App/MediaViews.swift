@@ -226,11 +226,17 @@ struct AnimatedImageView: UIViewRepresentable {
 struct TransferRing: View {
   let progress: Double?
   var lineWidth: CGFloat = 3
+  /// 压在画面、蓝色气泡上时用浅色的底圈。
+  var track = Color.secondary.opacity(0.25)
+  /// 还没开始：只有底圈，不画一小截。
+  var isEmpty = false
 
   var body: some View {
     ZStack {
-      Circle().stroke(.secondary.opacity(0.25), lineWidth: lineWidth)
-      if let progress {
+      Circle().stroke(track, lineWidth: lineWidth)
+      if isEmpty {
+        EmptyView()
+      } else if let progress {
         Circle()
           .trim(from: 0, to: max(0.02, min(1, progress)))
           .stroke(.tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))

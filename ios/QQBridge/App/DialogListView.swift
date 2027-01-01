@@ -234,10 +234,11 @@ struct DialogLink: View {
   let item: DialogItem
   let session: Session
   let typing: Bool
+  @Environment(AppModel.self) private var model
 
   var body: some View {
     NavigationLink(value: Route.chat(item.id)) {
-      DialogRow(item: item, typing: typing)
+      DialogRow(item: item, typing: typing, transfer: model.uploads?.summary(chatId: item.id))
     }
     .navigationLinkIndicatorVisibility(.hidden)
     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
@@ -383,6 +384,8 @@ struct DialogRow: View {
   let item: DialogItem
   let typing: Bool
   var style = DialogRowStyle.standard
+  /// 正在发、没发出去的附件（iPhone / iPad）。
+  var transfer: ChatTransferSummary? = nil
   @Environment(\.session) private var session
   @Environment(AppModel.self) private var model
 
@@ -440,6 +443,7 @@ struct DialogRow: View {
 
   /// 顶部消息的发送者：群里显示名字（群名片 > 昵称），自己发的显示"我"；私聊只在自己发的时候显示"我"。
   private var sender: String? {
+    if transfer != nil { return "我" }
     let m = item.dialog.topMessage
     guard m.seq > 0, m.kind == .normal, item.dialog.draft.segments.isEmpty else { return nil }
     let selfUin = (try? session?.store.selfUin(qqAccountId: item.dialog.qqAccountID)) ?? 0
@@ -464,6 +468,8 @@ struct DialogRow: View {
     let d = item.dialog
     if typing {
       Text("正在输入…").foregroundStyle(.tint)
+    } else if let transfer {
+      TransferPreview(summary: transfer, qqOnline: model.qqOnline)
     } else if !d.draft.segments.isEmpty {
       Text("\(Text("[草稿] ").foregroundStyle(.red))\(Text(d.draft.segments.map(\.text).joined()))")
     } else if d.unreadMentions > 0 {

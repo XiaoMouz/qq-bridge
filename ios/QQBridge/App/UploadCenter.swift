@@ -31,6 +31,7 @@ final class UploadCenter {
       guard UIApplication.shared.applicationState != .active else { return }
       UploadStoppedNotice.post(stopped)
     }
+    manager.onMilestone = { TransferAnnouncement.post($0) }
     systemProgress.onExpire = { [weak self] in
       guard let self else { return }
       if UploadInterruption.isUserStop(lastProgress: manager.lastProgress, waitingForNetwork: manager.isWaitingForNetwork, now: Date()) {
@@ -199,42 +200,6 @@ enum UploadProgressText {
     activity.count > 1 ? "正在发送 \(activity.count) 个附件" : "正在发送\(activity.kind.label)"
   }
   static func subtitle(_ activity: UploadManager.Activity) -> String { ByteText.progress(activity.sentBytes, activity.totalBytes) }
-}
-
-extension TransferKind {
-  var label: String {
-    switch self {
-    case .image, .stored: "图片"
-    case .video: "视频"
-    case .file: "文件"
-    case .text: "文字"
-    }
-  }
-}
-
-/// 「18.3 / 48.2 MB」：两个数用同一个单位，只写一次。
-enum ByteText {
-  static func progress(_ sent: Int64, _ total: Int64) -> String {
-    let unit = unit(total)
-    return "\(number(min(sent, total), unit)) / \(number(total, unit)) \(unit.name)"
-  }
-  static func size(_ bytes: Int64) -> String {
-    let unit = unit(bytes)
-    return "\(number(bytes, unit)) \(unit.name)"
-  }
-
-  private typealias Unit = (name: String, size: Double, digits: Int)
-  /// 和文件气泡上的大小（ByteCountFormatter）一样按 1000 进位。
-  private static func unit(_ bytes: Int64) -> Unit {
-    switch bytes {
-    case 999_950_000...: ("GB", 1e9, 2)
-    case 999_500...: ("MB", 1e6, 1)
-    default: ("KB", 1e3, 0)
-    }
-  }
-  private static func number(_ bytes: Int64, _ unit: Unit) -> String {
-    String(format: "%.\(unit.digits)f", Double(bytes) / unit.size)
-  }
 }
 
 /// 没传完停下来了：一个会话一条通知，点了进那个会话。
