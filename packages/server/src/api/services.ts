@@ -266,6 +266,13 @@ function streamEventToProto(event: StreamEvent): MessageInitShape<typeof Subscri
               },
             },
           };
+        case 'outboxProgress':
+          return {
+            event: {
+              case: 'outboxProgress',
+              value: { chatId: BigInt(u.chatId), clientRandomId: BigInt(u.clientRandomId), sent: BigInt(u.sent), total: BigInt(u.total) },
+            },
+          };
       }
     }
   }

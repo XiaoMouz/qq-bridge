@@ -51,7 +51,29 @@ export interface UpstreamConnectionInfo {
 
 interface Connection extends UpstreamConnectionInfo {
   socket: WebSocket;
-  pending: Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>;
+  pending: Map<string, PendingCall>;
+}
+
+interface PendingCall {
+  resolve: (v: unknown) => void;
+  reject: (e: Error) => void;
+  /** 收到对应的 progress 帧就往后延（见 CallProgress）。 */
+  extend: (progressId: string) => void;
+  clear: () => void;
+}
+
+/** 插件会报进度的调用：每收到一次进度，超时至少再留 idleMs。 */
+export interface CallProgress {
+  id: string;
+  idleMs: number;
+}
+
+export interface UpstreamProgress {
+  /** x.send 的 clientRandomId。 */
+  id: string;
+  sent: number;
+  /** 0 = 不知道。 */
+  total: number;
 }
 
 export class UpstreamHub {
@@ -61,6 +83,8 @@ export class UpstreamHub {
   onEvents: ((qqAccountId: number) => void) | null = null;
   /** 插件连上并完成握手（适合触发对账 / 预热）。 */
   onConnected: ((info: UpstreamConnectionInfo) => void) | null = null;
+  /** 发送中的媒体传给 QQ 的进度（已校验过数值，还没核对属于哪条发件箱条目）。 */
+  onProgress: ((qqAccountId: number, progress: UpstreamProgress) => void) | null = null;
 
   constructor(
     private readonly db: Db,
@@ -98,17 +122,36 @@ export class UpstreamHub {
     }));
   }
 
-  /** 调用插件动作（见插件 upstream/handlers.ts）。 */
-  async call<T = unknown>(qqAccountId: number, action: string, params: unknown, timeoutMs = this.opts.rpcTimeoutMs ?? 15_000): Promise<T> {
+  /** 调用插件动作（见插件 upstream/handlers.ts）。给了 progress 时，收到这个 id 的进度就延长超时。 */
+  async call<T = unknown>(
+    qqAccountId: number,
+    action: string,
+    params: unknown,
+    timeoutMs = this.opts.rpcTimeoutMs ?? 15_000,
+    progress?: CallProgress,
+  ): Promise<T> {
     const conn = this.byAccount.get(qqAccountId);
     if (!conn) throw new UpstreamOfflineError(qqAccountId);
     const id = randomUUID();
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const startedAt = Date.now();
+      let deadline = startedAt + timeoutMs;
+      const expire = () => {
         conn.pending.delete(id);
-        reject(new UpstreamTimeoutError(`upstream call ${action} timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-      conn.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
+        reject(new UpstreamTimeoutError(`upstream call ${action} timed out after ${Date.now() - startedAt}ms`));
+      };
+      let timer = setTimeout(expire, timeoutMs);
+      conn.pending.set(id, {
+        resolve: resolve as (v: unknown) => void,
+        reject,
+        clear: () => clearTimeout(timer),
+        extend: (progressId) => {
+          if (progressId !== progress?.id || Date.now() + progress.idleMs <= deadline) return;
+          deadline = Date.now() + progress.idleMs;
+          clearTimeout(timer);
+          timer = setTimeout(expire, progress.idleMs);
+        },
+      });
       this.send(conn.socket, { t: 'req', id, action, params });
     });
   }
@@ -149,9 +192,14 @@ export class UpstreamHub {
         const pending = conn?.pending.get(frame.id);
         if (!pending) return;
         conn!.pending.delete(frame.id);
-        clearTimeout(pending.timer);
+        pending.clear();
         if (frame.ok) pending.resolve(frame.data);
         else pending.reject(new UpstreamCallError(frame.error));
+        return;
+      }
+      if (frame.t === 'progress') {
+        // 临时数据：不合法、握手前到的直接丢掉，不断开连接。
+        if (conn) this.progress(conn, frame);
         return;
       }
       chain = chain
@@ -175,12 +223,20 @@ export class UpstreamHub {
       clearInterval(ping);
       if (!conn) return;
       for (const pending of conn.pending.values()) {
-        clearTimeout(pending.timer);
+        pending.clear();
         pending.reject(new UpstreamOfflineError(conn.qqAccountId));
       }
       if (this.byAccount.get(conn.qqAccountId) === conn) this.byAccount.delete(conn.qqAccountId);
       this.opts.logger.info({ uin: conn.uin }, 'upstream disconnected');
     });
+  }
+
+  private progress(conn: Connection, frame: Extract<PluginFrame, { t: 'progress' }>): void {
+    const { id, sent, total } = frame;
+    const valid = typeof id === 'string' && id !== '' && Number.isSafeInteger(sent) && sent >= 0 && Number.isSafeInteger(total) && total >= 0;
+    if (!valid || (total > 0 && sent > total)) return;
+    for (const pending of conn.pending.values()) pending.extend(id);
+    this.onProgress?.(conn.qqAccountId, { id, sent, total });
   }
 
   private async hello(socket: WebSocket, hello: HelloFrame): Promise<Connection | null> {

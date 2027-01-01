@@ -117,4 +117,9 @@ export class OutboxService {
       return entry;
     });
   }
+
+  /** 传往 QQ 的进度：只推给在线客户端，不写库、不占 pts。 */
+  publishProgress(accountId: number, progress: { chatId: number; clientRandomId: number; sent: number; total: number }): void {
+    this.writers.publishEphemeral(accountId, { type: 'outboxProgress', ...progress });
+  }
 }

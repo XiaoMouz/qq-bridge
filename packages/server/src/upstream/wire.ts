@@ -20,7 +20,9 @@ export type PluginFrame =
   | HelloFrame
   | { t: 'events'; list: QueuedEvent[] }
   | { t: 'res'; id: string; ok: true; data: unknown }
-  | { t: 'res'; id: string; ok: false; error: string };
+  | { t: 'res'; id: string; ok: false; error: string }
+  /** x.send 进行中：这条消息的媒体已传给 QQ 多少字节（id = clientRandomId，total = 0 表示不知道）。旧插件不发。 */
+  | { t: 'progress'; id: string; sent: number; total: number };
 
 export type ServerFrame =
   | { t: 'welcome'; resume: number; reset?: boolean }

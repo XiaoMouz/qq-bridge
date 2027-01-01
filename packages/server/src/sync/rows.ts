@@ -288,7 +288,9 @@ export type Update =
       total: number;
       sha256: string;
       liveUrl: string;
-    };
+    }
+  /** 临时事件：发件箱里的视频、文件从服务端传往 QQ 的进度。 */
+  | { type: 'outboxProgress'; chatId: number; clientRandomId: number; sent: number; total: number };
 
 /** 生成 (a, b, c) 形式的列表；调用方需保证非空。 */
 export function sqlList(values: readonly (number | string)[]): SQL {
